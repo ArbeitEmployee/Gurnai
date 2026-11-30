@@ -2013,7 +2013,7 @@ const ProductGrid = () => {
                       {currentCategoryObj.name}
                     </h2>
                     <p className="mt-2 text-xs sm:text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                      {currentCategoryObj.description || "Discover the latest collection and handpicked styles curated for you."}
+                      {stripHtml(currentCategoryObj.description) || "Discover the latest collection and handpicked styles curated for you."}
                     </p>
                   </div>
                   <div className="absolute right-0 top-0 bottom-0 w-[55%] sm:w-[60%] overflow-hidden pointer-events-none select-none">
@@ -2034,7 +2034,7 @@ const ProductGrid = () => {
                     {currentCategoryObj.name}
                   </h2>
                   <p className="mt-2 max-w-xl text-xs sm:text-sm text-slate-600 line-clamp-2">
-                    {currentCategoryObj.description || "Browse top products and exclusive collections in this category."}
+                    {stripHtml(currentCategoryObj.description) || "Browse top products and exclusive collections in this category."}
                   </p>
                 </div>
               ) : (

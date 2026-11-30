@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "react-hot-toast";
 import { FiEdit2, FiPlus, FiRefreshCw, FiTrash2 } from "react-icons/fi";
+import { stripHtml } from "../../utils/richText";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 
@@ -263,7 +264,7 @@ const CategoryLevels = ({ level = "sub" }) => {
                   </td>
                   <td className="px-4 py-3 font-medium text-black">{category.name}</td>
                   <td className="px-4 py-3 text-slate-600">{parentName(category)}</td>
-                  <td className="px-4 py-3 text-slate-600">{category.description || "—"}</td>
+                  <td className="px-4 py-3 text-slate-600">{stripHtml(category.description) || "—"}</td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full border px-2 py-0.5 text-xs ${category.isActive ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
                       {category.isActive ? "Active" : "Inactive"}

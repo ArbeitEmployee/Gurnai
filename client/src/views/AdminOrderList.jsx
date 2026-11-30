@@ -26,7 +26,9 @@ import {
   FiPhone,
   FiMail,
   FiGlobe,
+  FiTag,
 } from "react-icons/fi";
+import OrderShippingLabelModal from "../components/Dashboard/OrderShippingLabelModal";
 import {
   FaBox,
   FaShippingFast,
@@ -134,6 +136,8 @@ const AdminOrderList = () => {
   const [actionMenuStyle, setActionMenuStyle] = useState(null);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [invoiceOrder, setInvoiceOrder] = useState(null);
+  const [showLabelModal, setShowLabelModal] = useState(false);
+  const [labelOrder, setLabelOrder] = useState(null);
   const [showCourierModal, setShowCourierModal] = useState(false);
   const [courierModalOrder, setCourierModalOrder] = useState(null);
   const [dispatchCourierKey, setDispatchCourierKey] = useState("");
@@ -1361,6 +1365,12 @@ const AdminOrderList = () => {
     setShowInvoiceModal(true);
   };
 
+  const openLabelModal = (order) => {
+    setOpenActionMenuId("");
+    setLabelOrder(order);
+    setShowLabelModal(true);
+  };
+
   const openDispatchCourierModal = (order) => {
     setOpenActionMenuId("");
     setCourierModalOrder(order);
@@ -2514,6 +2524,14 @@ const AdminOrderList = () => {
                                     >
                                       <FiPrinter className="w-3.5 h-3.5 text-gray-400" />
                                       Invoice
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openLabelModal(order)}
+                                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+                                    >
+                                      <FiTag className="w-3.5 h-3.5 text-gray-400" />
+                                      Label
                                     </button>
                                   </div>
 
@@ -4891,6 +4909,30 @@ const AdminOrderList = () => {
           </motion.div>
         </div>
       )}
+
+      <OrderShippingLabelModal
+        isOpen={showLabelModal}
+        order={labelOrder}
+        customer={labelOrder ? getOrderCustomerProfile(labelOrder) : null}
+        brand={{
+          name: invoiceBrandName,
+          logo: invoiceBrandLogo,
+          phone: invoiceBrandPhone,
+          address: invoiceBrandAddress,
+          siteUrl: invoiceBrandSiteUrl,
+        }}
+        isCod={labelOrder ? isCashOnDeliveryOrder(labelOrder) : false}
+        onClose={() => {
+          setShowLabelModal(false);
+          setLabelOrder(null);
+        }}
+        onPrintHtml={(title, html) => {
+          const queued = printHtmlDocument(title, html);
+          if (queued) {
+            toast.success("Shipping label prepared for printing");
+          }
+        }}
+      />
     </div>
   );
 };
