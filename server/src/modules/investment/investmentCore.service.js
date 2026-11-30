@@ -1,0 +1,409 @@
+const mongoose = require("mongoose");
+const Investor = require("../../models/Investor");
+const { InvestmentTransaction } = require("../../models/InvestmentTransaction");
+
+const roundMoney = (val) => {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+};
+
+// 1. Get Investors List with their summaries
+const getInvestors = async (req, res) => {
+  try {
+    const { search, status } = req.query;
+    const query = {};
+
+    if (status && ["active", "inactive"].includes(status)) {
+      query.status = status;
+    }
+
+    if (search && search.trim()) {
+      query.$or = [
+        { name: { $regex: search.trim(), $options: "i" } },
+        { phone: { $regex: search.trim(), $options: "i" } },
+        { email: { $regex: search.trim(), $options: "i" } },
+      ];
+    }
+
+    const investors = await Investor.find(query).sort({ createdAt: -1 }).lean();
+
+    // Aggregate transactions per investor
+    const investorIds = investors.map((i) => i._id);
+    const agg = await InvestmentTransaction.aggregate([
+      { $match: { investor: { $in: investorIds } } },
+      {
+        $group: {
+          _id: "$investor",
+          totalInvested: {
+            $sum: {
+              $cond: [{ $eq: ["$type", "capital_invest"] }, "$amount", 0],
+            },
+          },
+          totalProfitEarned: {
+            $sum: {
+              $cond: [{ $eq: ["$type", "profit_added"] }, "$amount", 0],
+            },
+          },
+          totalWithdrawn: {
+            $sum: {
+              $cond: [
+                { $in: ["$type", ["withdraw", "capital_refund"]] },
+                "$amount",
+                0,
+              ],
+            },
+          },
+          transactionCount: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const statsMap = new Map();
+    agg.forEach((item) => {
+      statsMap.set(String(item._id), item);
+    });
+
+    let overallCapital = 0;
+    let overallProfit = 0;
+    let overallWithdrawn = 0;
+
+    const data = investors.map((inv) => {
+      const stats = statsMap.get(String(inv._id)) || {
+        totalInvested: 0,
+        totalProfitEarned: 0,
+        totalWithdrawn: 0,
+        transactionCount: 0,
+      };
+
+      const totalInvested = roundMoney(stats.totalInvested);
+      const totalProfitEarned = roundMoney(stats.totalProfitEarned);
+      const totalWithdrawn = roundMoney(stats.totalWithdrawn);
+      const currentBalance = roundMoney(
+        totalInvested + totalProfitEarned - totalWithdrawn
+      );
+
+      overallCapital += totalInvested;
+      overallProfit += totalProfitEarned;
+      overallWithdrawn += totalWithdrawn;
+
+      return {
+        ...inv,
+        totalInvested,
+        totalProfitEarned,
+        totalWithdrawn,
+        currentBalance,
+        transactionCount: stats.transactionCount,
+      };
+    });
+
+    const overallBalance = roundMoney(
+      overallCapital + overallProfit - overallWithdrawn
+    );
+
+    return res.json({
+      success: true,
+      investors: data,
+      overview: {
+        totalCapitalInvested: roundMoney(overallCapital),
+        totalProfitDistributed: roundMoney(overallProfit),
+        totalWithdrawn: roundMoney(overallWithdrawn),
+        netOutstandingBalance: overallBalance,
+        investorCount: data.length,
+      },
+    });
+  } catch (err) {
+    console.error("getInvestors error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 2. Create Investor
+const createInvestor = async (req, res) => {
+  try {
+    const { name, phone, email, notes, initialInvest, paymentMethod, date } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: "Investor name is required" });
+    }
+
+    const investor = await Investor.create({
+      name: name.trim(),
+      phone: phone ? phone.trim() : "",
+      email: email ? email.trim() : "",
+      notes: notes ? notes.trim() : "",
+      createdBy: req.user._id,
+    });
+
+    // If an initial investment was provided
+    const initialAmount = Number(initialInvest || 0);
+    if (initialAmount > 0) {
+      await InvestmentTransaction.create({
+        investor: investor._id,
+        type: "capital_invest",
+        amount: initialAmount,
+        paymentMethod: paymentMethod || "Cash",
+        date: date ? new Date(date) : new Date(),
+        note: "Initial capital investment",
+        createdBy: req.user._id,
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Investor created successfully",
+      investor,
+    });
+  } catch (err) {
+    console.error("createInvestor error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 3. Update Investor
+const updateInvestor = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, phone, email, status, notes } = req.body;
+
+    const investor = await Investor.findById(id);
+    if (!investor) {
+      return res.status(404).json({ success: false, message: "Investor not found" });
+    }
+
+    if (name) investor.name = name.trim();
+    if (phone !== undefined) investor.phone = phone.trim();
+    if (email !== undefined) investor.email = email.trim();
+    if (status && ["active", "inactive"].includes(status)) investor.status = status;
+    if (notes !== undefined) investor.notes = notes.trim();
+
+    await investor.save();
+
+    return res.json({
+      success: true,
+      message: "Investor updated successfully",
+      investor,
+    });
+  } catch (err) {
+    console.error("updateInvestor error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 4. Delete Investor (and transactions)
+const deleteInvestor = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const investor = await Investor.findById(id);
+    if (!investor) {
+      return res.status(404).json({ success: false, message: "Investor not found" });
+    }
+
+    await InvestmentTransaction.deleteMany({ investor: id });
+    await Investor.findByIdAndDelete(id);
+
+    return res.json({
+      success: true,
+      message: "Investor and associated transaction history deleted successfully",
+    });
+  } catch (err) {
+    console.error("deleteInvestor error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 5. Get Investor Details and Full Transaction History
+const getInvestorHistory = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { type, from, to } = req.query;
+
+    const investor = await Investor.findById(id).lean();
+    if (!investor) {
+      return res.status(404).json({ success: false, message: "Investor not found" });
+    }
+
+    const query = { investor: id };
+    if (type) {
+      query.type = type;
+    }
+
+    if (from || to) {
+      query.date = {};
+      if (from) query.date.$gte = new Date(from);
+      if (to) {
+        const toEnd = new Date(to);
+        toEnd.setHours(23, 59, 59, 999);
+        query.date.$lte = toEnd;
+      }
+    }
+
+    const transactions = await InvestmentTransaction.find(query)
+      .sort({ date: -1, createdAt: -1 })
+      .populate("createdBy", "name email")
+      .lean();
+
+    // Lifetime summary for this investor (unfiltered by date for accurate balance)
+    const allInvestorTx = await InvestmentTransaction.find({ investor: id }).lean();
+    let totalInvested = 0;
+    let totalProfitEarned = 0;
+    let totalWithdrawn = 0;
+
+    allInvestorTx.forEach((tx) => {
+      const amt = roundMoney(tx.amount);
+      if (tx.type === "capital_invest") totalInvested += amt;
+      else if (tx.type === "profit_added") totalProfitEarned += amt;
+      else if (["withdraw", "capital_refund"].includes(tx.type)) totalWithdrawn += amt;
+    });
+
+    const currentBalance = roundMoney(totalInvested + totalProfitEarned - totalWithdrawn);
+
+    return res.json({
+      success: true,
+      investor: {
+        ...investor,
+        totalInvested: roundMoney(totalInvested),
+        totalProfitEarned: roundMoney(totalProfitEarned),
+        totalWithdrawn: roundMoney(totalWithdrawn),
+        currentBalance,
+      },
+      transactions,
+    });
+  } catch (err) {
+    console.error("getInvestorHistory error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 6. Add Single Transaction (Invest, Withdraw, or Profit)
+const addTransaction = async (req, res) => {
+  try {
+    const {
+      investorId,
+      type,
+      amount,
+      date,
+      paymentMethod,
+      periodType,
+      periodLabel,
+      note,
+    } = req.body;
+
+    if (!investorId) {
+      return res.status(400).json({ success: false, message: "Investor is required" });
+    }
+    if (!type) {
+      return res.status(400).json({ success: false, message: "Transaction type is required" });
+    }
+    const parsedAmount = Number(amount || 0);
+    if (parsedAmount <= 0) {
+      return res.status(400).json({ success: false, message: "Amount must be greater than zero" });
+    }
+
+    const investor = await Investor.findById(investorId);
+    if (!investor) {
+      return res.status(404).json({ success: false, message: "Investor not found" });
+    }
+
+    const tx = await InvestmentTransaction.create({
+      investor: investorId,
+      type,
+      amount: parsedAmount,
+      date: date ? new Date(date) : new Date(),
+      paymentMethod: paymentMethod || "Cash",
+      periodType: periodType || "none",
+      periodLabel: periodLabel || "",
+      note: note || "",
+      createdBy: req.user._id,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Transaction recorded successfully",
+      transaction: tx,
+    });
+  } catch (err) {
+    console.error("addTransaction error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 7. Distribute Profit to multiple investors (Monthly / 6-Month / Yearly)
+const distributeProfit = async (req, res) => {
+  try {
+    const {
+      totalBusinessProfit,
+      periodType, // monthly, half_yearly, yearly, custom
+      periodLabel, // e.g. "January 2026", "2026 Full Year"
+      date,
+      allocations, // Array of { investorId, profitAmount, note }
+    } = req.body;
+
+    if (!Array.isArray(allocations) || allocations.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Allocations list cannot be empty",
+      });
+    }
+
+    const validAllocations = allocations.filter(
+      (a) => a.investorId && Number(a.profitAmount || 0) > 0
+    );
+
+    if (validAllocations.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter profit amount for at least one investor",
+      });
+    }
+
+    const txDocs = validAllocations.map((a) => ({
+      investor: a.investorId,
+      type: "profit_added",
+      amount: Number(a.profitAmount),
+      date: date ? new Date(date) : new Date(),
+      periodType: periodType || "monthly",
+      periodLabel: periodLabel || "",
+      paymentMethod: "Profit Share",
+      note: a.note || `Profit share for period: ${periodLabel || periodType || "N/A"}${totalBusinessProfit ? ` (Total Business Profit: ${totalBusinessProfit})` : ""}`,
+      createdBy: req.user._id,
+    }));
+
+    const inserted = await InvestmentTransaction.insertMany(txDocs);
+
+    return res.status(201).json({
+      success: true,
+      message: `Profit allocated successfully to ${inserted.length} investor(s)`,
+      allocatedCount: inserted.length,
+      transactions: inserted,
+    });
+  } catch (err) {
+    console.error("distributeProfit error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 8. Delete Transaction
+const deleteTransaction = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const tx = await InvestmentTransaction.findByIdAndDelete(id);
+    if (!tx) {
+      return res.status(404).json({ success: false, message: "Transaction not found" });
+    }
+    return res.json({ success: true, message: "Transaction deleted successfully" });
+  } catch (err) {
+    console.error("deleteTransaction error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+module.exports = {
+  getInvestors,
+  createInvestor,
+  updateInvestor,
+  deleteInvestor,
+  getInvestorHistory,
+  addTransaction,
+  distributeProfit,
+  deleteTransaction,
+};
