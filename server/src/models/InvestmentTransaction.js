@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const INVESTMENT_TRANSACTION_TYPES = [
   "capital_invest", // Initial or additional investment (+)
   "profit_added",   // Profit allocation (+)
+  "loss_deducted",  // Loss allocation (-)
   "withdraw",       // Withdrawal by investor (-)
   "capital_refund", // Returning capital (-)
 ];

@@ -86,6 +86,7 @@ export default function InvestmentManager() {
   });
 
   const [profitDistForm, setProfitDistForm] = useState({
+    distributionType: "profit", // "profit" | "loss"
     totalBusinessProfit: "",
     periodType: "monthly",
     periodLabel: "",
@@ -224,24 +225,31 @@ export default function InvestmentManager() {
     }
   };
 
-  // Handle Distribute Profit to multiple investors
+  // Handle Distribute Profit / Loss to multiple investors
   const handleDistributeProfit = async (e) => {
     e.preventDefault();
+    const isLoss =
+      profitDistForm.distributionType === "loss" ||
+      Number(profitDistForm.totalBusinessProfit || 0) < 0;
+
     const allocationsArray = Object.entries(profitDistForm.allocations)
       .map(([invId, amount]) => ({
         investorId: invId,
         profitAmount: Number(amount || 0),
         note: profitDistForm.notes[invId] || "",
       }))
-      .filter((a) => a.profitAmount > 0);
+      .filter((a) => a.profitAmount !== 0);
 
     if (allocationsArray.length === 0) {
-      toast.error("Please allocate profit amount to at least one investor");
+      toast.error(
+        `Please allocate ${isLoss ? "loss" : "profit"} amount to at least one investor`
+      );
       return;
     }
 
     try {
       const payload = {
+        distributionType: isLoss ? "loss" : "profit",
         totalBusinessProfit: profitDistForm.totalBusinessProfit,
         periodType: profitDistForm.periodType,
         periodLabel: profitDistForm.periodLabel,
@@ -256,9 +264,13 @@ export default function InvestmentManager() {
       );
 
       if (res.data?.success) {
-        toast.success(res.data.message || "Profit distributed successfully");
+        toast.success(
+          res.data.message ||
+            `${isLoss ? "Loss" : "Profit"} distributed successfully`
+        );
         setShowDistributeProfitModal(false);
         setProfitDistForm({
+          distributionType: "profit",
           totalBusinessProfit: "",
           periodType: "monthly",
           periodLabel: "",
@@ -272,7 +284,7 @@ export default function InvestmentManager() {
         }
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to distribute profit");
+      toast.error(err.response?.data?.message || "Failed to distribute profit/loss");
     }
   };
 
@@ -553,6 +565,7 @@ export default function InvestmentManager() {
                   <option value="">All Transactions</option>
                   <option value="capital_invest">Capital Invest (+)</option>
                   <option value="profit_added">Profit Added (+)</option>
+                  <option value="loss_deducted">Loss Deducted (-)</option>
                   <option value="withdraw">Withdrawal (-)</option>
                   <option value="capital_refund">Capital Refund (-)</option>
                 </select>
@@ -610,6 +623,8 @@ export default function InvestmentManager() {
                                 ? "Capital Invest"
                                 : tx.type === "profit_added"
                                 ? "Profit Share"
+                                : tx.type === "loss_deducted"
+                                ? "Loss Share"
                                 : tx.type === "capital_refund"
                                 ? "Capital Refund"
                                 : "Withdrawal"}
@@ -1011,6 +1026,7 @@ export default function InvestmentManager() {
                     <option value="withdraw">Withdrawal (-)</option>
                     <option value="capital_invest">Add Capital (+)</option>
                     <option value="capital_refund">Capital Refund (-)</option>
+                    <option value="loss_deducted">Loss Deducted (-)</option>
                   </select>
                 </div>
                 <div>
@@ -1119,11 +1135,19 @@ export default function InvestmentManager() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FiPieChart className="text-emerald-600" />
-                  Distribute Profit to Investors
+                  <FiPieChart
+                    className={
+                      profitDistForm.distributionType === "loss"
+                        ? "text-rose-600"
+                        : "text-emerald-600"
+                    }
+                  />
+                  {profitDistForm.distributionType === "loss"
+                    ? "Distribute Loss to Investors"
+                    : "Distribute Profit to Investors"}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Input business profit for a month/half-year/year and distribute each investor&apos;s share.
+                  Input business profit or loss for a period and distribute each investor&apos;s share.
                 </p>
               </div>
               <button
@@ -1136,6 +1160,42 @@ export default function InvestmentManager() {
             </div>
 
             <form onSubmit={handleDistributeProfit} className="mt-4 space-y-4">
+              {/* Profit / Loss Mode Toggle */}
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProfitDistForm((prev) => ({
+                      ...prev,
+                      distributionType: "profit",
+                    }))
+                  }
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
+                    profitDistForm.distributionType !== "loss"
+                      ? "bg-emerald-600 text-white shadow-sm"
+                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
+                  }`}
+                >
+                  Profit (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProfitDistForm((prev) => ({
+                      ...prev,
+                      distributionType: "loss",
+                    }))
+                  }
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
+                    profitDistForm.distributionType === "loss"
+                      ? "bg-rose-600 text-white shadow-sm"
+                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
+                  }`}
+                >
+                  Loss (-)
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1185,27 +1245,37 @@ export default function InvestmentManager() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Total Business Profit (৳)
+                    {profitDistForm.distributionType === "loss"
+                      ? "Total Business Loss (৳)"
+                      : "Total Business Profit (৳)"}
                   </label>
                   <input
                     type="number"
-                    placeholder="e.g. 100000"
-                    value={profitDistForm.totalBusinessProfit}
-                    onChange={(e) =>
-                      setProfitDistForm({
-                        ...profitDistForm,
-                        totalBusinessProfit: e.target.value,
-                      })
+                    placeholder={
+                      profitDistForm.distributionType === "loss"
+                        ? "e.g. 1000 or -1000"
+                        : "e.g. 100000"
                     }
+                    value={profitDistForm.totalBusinessProfit}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setProfitDistForm((prev) => ({
+                        ...prev,
+                        totalBusinessProfit: val,
+                        ...(Number(val) < 0 ? { distributionType: "loss" } : {}),
+                      }));
+                    }}
                     className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm"
                   />
                 </div>
               </div>
 
-              {/* Investor list with profit allocation inputs */}
+              {/* Investor list with profit/loss allocation inputs */}
               <div className="mt-4">
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
-                  Investor Profit Allocation:
+                  {profitDistForm.distributionType === "loss"
+                    ? "Investor Loss Allocation (-):"
+                    : "Investor Profit Allocation (+):"}
                 </label>
                 <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
                   {investors.map((inv) => (
@@ -1230,8 +1300,12 @@ export default function InvestmentManager() {
                           </span>
                           <input
                             type="number"
-                            min="0"
-                            placeholder="Profit amount"
+                            step="any"
+                            placeholder={
+                              profitDistForm.distributionType === "loss"
+                                ? "Loss amount"
+                                : "Profit amount"
+                            }
                             value={profitDistForm.allocations[inv._id] || ""}
                             onChange={(e) =>
                               setProfitDistForm({
@@ -1252,14 +1326,35 @@ export default function InvestmentManager() {
               </div>
 
               {/* Total Allocated Preview */}
-              <div className="flex items-center justify-between p-3 bg-emerald-50 dark:bg-emerald-900/20 rounded-xl border border-emerald-200 dark:border-emerald-800">
-                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  Total Allocated to Investors:
+              <div
+                className={`flex items-center justify-between p-3 rounded-xl border ${
+                  profitDistForm.distributionType === "loss"
+                    ? "bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-800"
+                    : "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800"
+                }`}
+              >
+                <span
+                  className={`text-xs font-bold ${
+                    profitDistForm.distributionType === "loss"
+                      ? "text-rose-800 dark:text-rose-300"
+                      : "text-emerald-800 dark:text-emerald-300"
+                  }`}
+                >
+                  {profitDistForm.distributionType === "loss"
+                    ? "Total Loss Allocated to Investors:"
+                    : "Total Allocated to Investors:"}
                 </span>
-                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                <span
+                  className={`text-sm font-bold ${
+                    profitDistForm.distributionType === "loss"
+                      ? "text-rose-700 dark:text-rose-400"
+                      : "text-emerald-700 dark:text-emerald-400"
+                  }`}
+                >
+                  {profitDistForm.distributionType === "loss" ? "-" : ""}
                   {formatCurrency(
                     Object.values(profitDistForm.allocations).reduce(
-                      (sum, val) => sum + Number(val || 0),
+                      (sum, val) => sum + Math.abs(Number(val || 0)),
                       0
                     )
                   )}
@@ -1276,9 +1371,15 @@ export default function InvestmentManager() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium"
+                  className={`px-5 py-2 text-white rounded-xl text-sm font-medium ${
+                    profitDistForm.distributionType === "loss"
+                      ? "bg-rose-600 hover:bg-rose-700"
+                      : "bg-emerald-600 hover:bg-emerald-700"
+                  }`}
                 >
-                  Distribute & Save
+                  {profitDistForm.distributionType === "loss"
+                    ? "Deduct Loss & Save"
+                    : "Distribute & Save"}
                 </button>
               </div>
             </form>

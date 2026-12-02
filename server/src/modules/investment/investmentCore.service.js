@@ -42,7 +42,22 @@ const getInvestors = async (req, res) => {
           },
           totalProfitEarned: {
             $sum: {
-              $cond: [{ $eq: ["$type", "profit_added"] }, "$amount", 0],
+              $cond: [
+                { $eq: ["$type", "profit_added"] },
+                "$amount",
+                {
+                  $cond: [
+                    { $eq: ["$type", "loss_deducted"] },
+                    { $multiply: ["$amount", -1] },
+                    0,
+                  ],
+                },
+              ],
+            },
+          },
+          totalLossDeducted: {
+            $sum: {
+              $cond: [{ $eq: ["$type", "loss_deducted"] }, "$amount", 0],
             },
           },
           totalWithdrawn: {
@@ -72,12 +87,14 @@ const getInvestors = async (req, res) => {
       const stats = statsMap.get(String(inv._id)) || {
         totalInvested: 0,
         totalProfitEarned: 0,
+        totalLossDeducted: 0,
         totalWithdrawn: 0,
         transactionCount: 0,
       };
 
       const totalInvested = roundMoney(stats.totalInvested);
       const totalProfitEarned = roundMoney(stats.totalProfitEarned);
+      const totalLossDeducted = roundMoney(stats.totalLossDeducted);
       const totalWithdrawn = roundMoney(stats.totalWithdrawn);
       const currentBalance = roundMoney(
         totalInvested + totalProfitEarned - totalWithdrawn
@@ -91,6 +108,7 @@ const getInvestors = async (req, res) => {
         ...inv,
         totalInvested,
         totalProfitEarned,
+        totalLossDeducted,
         totalWithdrawn,
         currentBalance,
         transactionCount: stats.transactionCount,
@@ -252,6 +270,7 @@ const getInvestorHistory = async (req, res) => {
       const amt = roundMoney(tx.amount);
       if (tx.type === "capital_invest") totalInvested += amt;
       else if (tx.type === "profit_added") totalProfitEarned += amt;
+      else if (tx.type === "loss_deducted") totalProfitEarned -= amt;
       else if (["withdraw", "capital_refund"].includes(tx.type)) totalWithdrawn += amt;
     });
 
@@ -327,11 +346,12 @@ const addTransaction = async (req, res) => {
   }
 };
 
-// 7. Distribute Profit to multiple investors (Monthly / 6-Month / Yearly)
+// 7. Distribute Profit or Loss to multiple investors (Monthly / 6-Month / Yearly)
 const distributeProfit = async (req, res) => {
   try {
     const {
       totalBusinessProfit,
+      distributionType, // "profit" | "loss"
       periodType, // monthly, half_yearly, yearly, custom
       periodLabel, // e.g. "January 2026", "2026 Full Year"
       date,
@@ -345,34 +365,52 @@ const distributeProfit = async (req, res) => {
       });
     }
 
+    const isLossMode =
+      String(distributionType || "").trim().toLowerCase() === "loss" ||
+      Number(totalBusinessProfit || 0) < 0;
+
     const validAllocations = allocations.filter(
-      (a) => a.investorId && Number(a.profitAmount || 0) > 0
+      (a) => a.investorId && Number(a.profitAmount || 0) !== 0
     );
 
     if (validAllocations.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Please enter profit amount for at least one investor",
+        message: `Please enter ${isLossMode ? "loss" : "profit"} amount for at least one investor`,
       });
     }
 
-    const txDocs = validAllocations.map((a) => ({
-      investor: a.investorId,
-      type: "profit_added",
-      amount: Number(a.profitAmount),
-      date: date ? new Date(date) : new Date(),
-      periodType: periodType || "monthly",
-      periodLabel: periodLabel || "",
-      paymentMethod: "Profit Share",
-      note: a.note || `Profit share for period: ${periodLabel || periodType || "N/A"}${totalBusinessProfit ? ` (Total Business Profit: ${totalBusinessProfit})` : ""}`,
-      createdBy: req.user._id,
-    }));
+    const txDocs = validAllocations.map((a) => {
+      const rawAmount = Number(a.profitAmount || 0);
+      const entryIsLoss = isLossMode || rawAmount < 0;
+      const absAmount = roundMoney(Math.abs(rawAmount));
+      const labelWord = entryIsLoss ? "Loss" : "Profit";
+
+      return {
+        investor: a.investorId,
+        type: entryIsLoss ? "loss_deducted" : "profit_added",
+        amount: absAmount,
+        date: date ? new Date(date) : new Date(),
+        periodType: periodType || "monthly",
+        periodLabel: periodLabel || "",
+        paymentMethod: entryIsLoss ? "Loss Share" : "Profit Share",
+        note:
+          a.note ||
+          `${labelWord} share for period: ${periodLabel || periodType || "N/A"}${
+            totalBusinessProfit !== undefined && totalBusinessProfit !== ""
+              ? ` (Total Business ${labelWord}: ${totalBusinessProfit})`
+              : ""
+          }`,
+        createdBy: req.user._id,
+      };
+    });
 
     const inserted = await InvestmentTransaction.insertMany(txDocs);
+    const hasLoss = txDocs.some((tx) => tx.type === "loss_deducted");
 
     return res.status(201).json({
       success: true,
-      message: `Profit allocated successfully to ${inserted.length} investor(s)`,
+      message: `${hasLoss ? "Loss" : "Profit"} allocated successfully to ${inserted.length} investor(s)`,
       allocatedCount: inserted.length,
       transactions: inserted,
     });
