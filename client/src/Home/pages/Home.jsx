@@ -14,6 +14,7 @@ import RecentlyViewedShelf from "../../components/RecentlyViewedShelf";
 import JustForYouSection from "../components/JustForYouSection";
 import PopularCategoriesSection from "../components/PopularCategoriesSection";
 import OfferBannerSection from "../components/OfferBannerSection";
+import CouponPopup from "../components/CouponPopup";
 import BrandMarqueeSection from "../components/BrandMarqueeSection";
 import StorePopupNotice from "../../components/StorePopupNotice";
 import {
@@ -171,6 +172,7 @@ const Home = () => {
   return (
     <div className="zz-page bg-[#f8faf7]">
       <StorePopupNotice />
+      <CouponPopup />
       <Banner />
       {/* Popular Categories Section */}
       <PopularCategoriesSection />

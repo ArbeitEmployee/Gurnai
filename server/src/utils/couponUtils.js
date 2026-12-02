@@ -1,5 +1,6 @@
 const Coupon = require("../models/Coupon.js");
 const Product = require("../models/Product.js");
+const Order = require("../models/Order.js");
 
 const toNumber = (value, fallback = 0) => {
   const parsed = Number(value);
@@ -168,7 +169,13 @@ const calculateEligibleSubtotalForCouponTargets = async (coupon = {}, items = []
   return roundMoney(Math.max(eligibleSubtotal, 0));
 };
 
-const evaluateCouponForSubtotal = async (coupon, subtotal, items = [], code = "") => {
+const evaluateCouponForSubtotal = async (
+  coupon,
+  subtotal,
+  items = [],
+  code = "",
+  options = {},
+) => {
   if (!coupon || coupon?.isActive === false) {
     return {
       success: false,
@@ -177,7 +184,16 @@ const evaluateCouponForSubtotal = async (coupon, subtotal, items = [], code = ""
     };
   }
 
-  if (coupon.validUntil && new Date() > coupon.validUntil) {
+  const now = new Date();
+  if (coupon.startDate && now < new Date(coupon.startDate)) {
+    return {
+      success: false,
+      status: 400,
+      message: "Coupon is not active yet",
+    };
+  }
+
+  if (coupon.validUntil && now > new Date(coupon.validUntil)) {
     return {
       success: false,
       status: 400,
@@ -194,6 +210,75 @@ const evaluateCouponForSubtotal = async (coupon, subtotal, items = [], code = ""
       status: 400,
       message: "Coupon usage limit reached",
     };
+  }
+
+  const normalizedUserId = String(options?.userId || "").trim();
+  const applyCondition = String(coupon.applyCondition || "none")
+    .trim()
+    .toLowerCase();
+  const targetUsers = normalizeObjectIdArray(coupon.targetUsers);
+
+  if (applyCondition === "user_specific" || targetUsers.length > 0) {
+    if (!normalizedUserId) {
+      return {
+        success: false,
+        status: 401,
+        message: "Please log in to use this coupon",
+      };
+    }
+
+    if (targetUsers.length > 0 && !targetUsers.includes(normalizedUserId)) {
+      return {
+        success: false,
+        status: 403,
+        message: "This coupon is not valid for your account",
+      };
+    }
+  }
+
+  const requiredMinOrders = Math.max(
+    0,
+    parseInt(coupon.minOrders, 10) || 0,
+  );
+  if (applyCondition === "min_orders" && requiredMinOrders > 0) {
+    if (!normalizedUserId) {
+      return {
+        success: false,
+        status: 401,
+        message: "Please log in to verify order history for this coupon",
+      };
+    }
+
+    const completedOrPlacedOrders = await Order.countDocuments({
+      user: normalizedUserId,
+      orderStatus: { $ne: "cancelled" },
+    });
+
+    if (completedOrPlacedOrders < requiredMinOrders) {
+      return {
+        success: false,
+        status: 400,
+        message: `You must have placed at least ${requiredMinOrders} order(s) to use this coupon`,
+      };
+    }
+  }
+
+  const requiredMinQuantity = Math.max(
+    0,
+    parseInt(coupon.minQuantity, 10) || 0,
+  );
+  if (applyCondition === "multi_buy" && requiredMinQuantity > 0) {
+    const totalQuantity = (Array.isArray(items) ? items : []).reduce(
+      (sum, item) => sum + Math.max(1, parseInt(item?.quantity, 10) || 1),
+      0,
+    );
+    if (totalQuantity < requiredMinQuantity) {
+      return {
+        success: false,
+        status: 400,
+        message: `Buy at least ${requiredMinQuantity} item(s) to use this coupon`,
+      };
+    }
   }
 
   const normalizedSubtotal = toNumber(subtotal, NaN);
@@ -293,7 +378,12 @@ const evaluateCouponForSubtotal = async (coupon, subtotal, items = [], code = ""
   };
 };
 
-const validateCouponForSubtotal = async (code, subtotal, items = []) => {
+const validateCouponForSubtotal = async (
+  code,
+  subtotal,
+  items = [],
+  options = {},
+) => {
   const normalizedCode = normalizeCouponCode(code);
 
   if (!normalizedCode) {
@@ -305,7 +395,13 @@ const validateCouponForSubtotal = async (code, subtotal, items = []) => {
   }
 
   const coupon = await Coupon.findOne({ code: normalizedCode });
-  return evaluateCouponForSubtotal(coupon, subtotal, items, normalizedCode);
+  return evaluateCouponForSubtotal(
+    coupon,
+    subtotal,
+    items,
+    normalizedCode,
+    options,
+  );
 };
 
 const incrementCouponUsage = async (couponDoc) => {

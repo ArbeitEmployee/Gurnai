@@ -83,8 +83,15 @@ const getMapLinkUrl = (addressLink, address = "") => {
   return "https://maps.google.com";
 };
 
+const extractIframeSrc = (value) => {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const match = raw.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  return match ? match[1].trim() : raw;
+};
+
 const getMapEmbedUrl = (addressLink, address = "") => {
-  const directLink = withProtocol(addressLink);
+  const directLink = withProtocol(extractIframeSrc(addressLink));
   const fallbackQuery = String(address || "").trim();
 
   const getCoordinateMatch = (value) => {
@@ -122,7 +129,13 @@ const getMapEmbedUrl = (addressLink, address = "") => {
     const url = new URL(directLink);
     const hostname = url.hostname.replace(/^www\./i, "").toLowerCase();
 
-    if (!hostname.includes("google.") && hostname !== "maps.app.goo.gl") {
+    if (hostname === "maps.app.goo.gl" || hostname === "goo.gl") {
+      return fallbackQuery
+        ? `https://www.google.com/maps?q=${encodeURIComponent(fallbackQuery)}&output=embed`
+        : fallbackMapUrl;
+    }
+
+    if (!hostname.includes("google.")) {
       return directLink;
     }
 
@@ -196,14 +209,25 @@ const Contact = () => {
     
     // Check if admin provided WhatsApp in social settings first, else fallback to phone
     const rawWhatsApp = String(social?.whatsapp || contact?.phone2 || contact?.phone1 || "").trim() || rawPhone1;
+    const isWhatsAppUrl =
+      /^https?:\/\//i.test(rawWhatsApp) ||
+      /^(wa\.me|chat\.whatsapp\.com|api\.whatsapp\.com)\//i.test(rawWhatsApp);
     const cleanWhatsApp = rawWhatsApp.replace(/[^0-9]/g, "");
     const waNumber = cleanWhatsApp.startsWith("88")
       ? cleanWhatsApp
       : cleanWhatsApp.startsWith("0")
         ? `88${cleanWhatsApp}`
         : cleanWhatsApp;
+    const whatsappHref = isWhatsAppUrl
+      ? withProtocol(rawWhatsApp)
+      : `https://wa.me/${waNumber}?text=${encodeURIComponent(
+          `Hello ${storeName}, I have an inquiry.`,
+        )}`;
+    const displayWhatsApp = isWhatsAppUrl
+      ? cleanWhatsApp || "Chat on WhatsApp"
+      : rawWhatsApp;
 
-    const customMapEmbed = String(contact?.mapEmbedUrl || "").trim();
+    const customMapEmbed = extractIframeSrc(contact?.mapEmbedUrl);
     const currentAddress = stripHtml(contact?.address) || "House #12, Road #05, Dhanmondi, Dhaka 1205, Bangladesh";
 
     return {
@@ -211,13 +235,16 @@ const Contact = () => {
       phone1: rawPhone1,
       phone2: rawPhone2,
       whatsappNumber: waNumber,
-      displayWhatsApp: rawWhatsApp,
+      whatsappHref,
+      displayWhatsApp,
       address: currentAddress,
       addressLink: getMapLinkUrl(
         contact?.addressLink,
         currentAddress,
       ),
-      mapUrl: customMapEmbed || getMapEmbedUrl(contact?.addressLink, currentAddress),
+      mapUrl: customMapEmbed
+        ? getMapEmbedUrl(customMapEmbed, currentAddress)
+        : getMapEmbedUrl(contact?.addressLink, currentAddress),
       hotlineTitle: String(contact?.hotlineTitle || "").trim() || "Hotline Support",
       hotlineSubtitle: String(contact?.hotlineSubtitle || "").trim() || "Speak directly with us",
       whatsappTitle: String(contact?.whatsappTitle || "").trim() || "WhatsApp Chat",
@@ -237,7 +264,12 @@ const Contact = () => {
       const raw = String(url || "").trim();
       if (!raw) return "";
       if (type === "whatsapp") {
-        if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+        if (
+          /^https?:\/\//i.test(raw) ||
+          /^(wa\.me|chat\.whatsapp\.com|api\.whatsapp\.com)\//i.test(raw)
+        ) {
+          return withProtocol(raw);
+        }
         const digits = raw.replace(/[^0-9]/g, "");
         const fullNumber = digits.startsWith("88") ? digits : digits.startsWith("0") ? `88${digits}` : digits;
         return `https://wa.me/${fullNumber}`;
@@ -304,9 +336,7 @@ const Contact = () => {
       subtitle: contactInfo.whatsappSubtitle,
       value: contactInfo.displayWhatsApp,
       actionText: "Message on WhatsApp",
-      href: `https://wa.me/${contactInfo.whatsappNumber}?text=${encodeURIComponent(
-        `Hello ${storeName}, I have an inquiry.`,
-      )}`,
+      href: contactInfo.whatsappHref,
       icon: FiMessageCircle,
       isExternal: true,
     },

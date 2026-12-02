@@ -44,6 +44,18 @@ const couponSchema = new mongoose.Schema({
     enum: ["global", "targeted"],
     default: "global",
   },
+  applyCondition: {
+    type: String,
+    enum: [
+      "none",
+      "product_specific",
+      "category_specific",
+      "user_specific",
+      "multi_buy",
+      "min_orders",
+    ],
+    default: "none",
+  },
   targetCategoryTypes: {
     type: [String],
     default: [],
@@ -66,12 +78,35 @@ const couponSchema = new mongoose.Schema({
     ],
     default: [],
   },
+  targetUsers: {
+    type: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
+    default: [],
+  },
+  minQuantity: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  minOrders: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
   minPurchase: {
     type: Number,
     default: 0,
   },
   maxDiscount: {
     type: Number,
+    default: null,
+  },
+  startDate: {
+    type: Date,
     default: null,
   },
   validUntil: {

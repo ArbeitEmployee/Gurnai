@@ -1,4 +1,4 @@
-﻿const express = require("express");
+const express = require("express");
 const router = express.Router();
 const authController = require("./controller");
 const paymentController = require("../../modules/payment/controller");
@@ -27,11 +27,7 @@ router.get(
   responseCache(60000),
   paymentController.getPaymentMethods,
 );
-router.get(
-  "/public/settings",
-  responseCache(60000),
-  authController.getPublicSettings,
-);
+router.get("/public/settings", authController.getPublicSettings);
 router.get("/notifications/stream", authController.streamUserNotifications);
 
 // Protected routes - All users

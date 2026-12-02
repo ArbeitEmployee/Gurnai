@@ -2548,6 +2548,7 @@ const calculateOrderPricing = async ({
   shippingFee,
   couponCode,
   items = [],
+  userId = null,
 }) => {
   const normalizedSubtotal = roundMoney(Math.max(toNumber(subtotal, 0), 0));
   const normalizedShippingFee = roundMoney(
@@ -2564,6 +2565,7 @@ const calculateOrderPricing = async ({
       couponCode,
       normalizedSubtotal,
       items,
+      { userId },
     );
 
     if (!validation.success) {
@@ -2719,6 +2721,7 @@ const createOrder = async (req, res) => {
       shippingFee: shippingQuote.shippingFee,
       couponCode: normalizeCouponCode(couponCode),
       items: builtItems.orderItems,
+      userId: req.user?.id || req.user?._id || null,
     });
 
     if (!pricing.success) {
@@ -5158,6 +5161,7 @@ const guestCheckout = async (req, res) => {
       shippingFee: shippingQuote.shippingFee,
       couponCode: normalizeCouponCode(couponCode),
       items: builtItems.orderItems,
+      userId: req.user?.id || req.user?._id || null,
     });
 
     if (!pricing.success) {
@@ -5637,6 +5641,7 @@ const createAdminOrder = async (req, res) => {
       shippingFee: shippingQuote.shippingFee,
       couponCode: normalizeCouponCode(couponCode),
       items: builtItems.orderItems,
+      userId: req.user?.id || req.user?._id || null,
     });
     if (!pricing.success) {
       return res.status(pricing.status).json({

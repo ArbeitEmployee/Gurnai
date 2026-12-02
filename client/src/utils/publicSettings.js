@@ -679,13 +679,14 @@ export const fetchPublicSettings = async ({ force = false } = {}) => {
   }
 
   try {
-    if (inFlightSettingsRequest) {
+    if (!force && inFlightSettingsRequest) {
       return await inFlightSettingsRequest;
     }
 
-    inFlightSettingsRequest = (async () => {
+    const request = (async () => {
       const response = await axios.get(`${baseUrl}/auth/public/settings`, {
         timeout: 8000,
+        ...(force ? { params: { _t: Date.now() } } : {}),
       });
 
       const settings = mergeSettings(response.data?.settings || {});
@@ -695,14 +696,20 @@ export const fetchPublicSettings = async ({ force = false } = {}) => {
       return settings;
     })();
 
+    if (!force) {
+      inFlightSettingsRequest = request;
+    }
+
     try {
-      return await inFlightSettingsRequest;
+      return await request;
     } finally {
-      inFlightSettingsRequest = null;
+      if (inFlightSettingsRequest === request) {
+        inFlightSettingsRequest = null;
+      }
     }
   } catch {
     inFlightSettingsRequest = null;
-    const fallback = mergeSettings();
+    const fallback = readCache() || mergeSettings();
     inMemorySettings = fallback;
     inMemoryTimestamp = Date.now();
     return fallback;

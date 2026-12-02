@@ -86,17 +86,29 @@ const Footer = () => {
   const hydratedBrandName = settingsReady ? brandName : "E-Commerce";
   const hydratedBrandLogo = settingsReady ? brandLogo : "";
   const hydratedLogoText = settingsReady ? brandLogoText : "E-Commerce";
+  const footerCaption = settingsReady
+    ? String(storefront?.footerCaption || "").trim()
+    : "";
 
   const contactPhone = String(contact?.phone1 || "+880 1234 5678 90").trim();
   const contactPhone2 = String(contact?.phone2 || "").trim();
   const contactEmail = String(contact?.email || "info@example.com").trim();
   const contactAddress = String(contact?.address || "").trim();
+  const rawAddressLink = String(contact?.addressLink || "").trim();
+  const contactAddressLink = rawAddressLink
+    ? /^https?:\/\//i.test(rawAddressLink)
+      ? rawAddressLink
+      : `https://${rawAddressLink}`
+    : "";
 
   const formatSocialUrl = (url, type) => {
     const raw = String(url || "").trim();
     if (!raw) return "";
     if (type === "whatsapp") {
       if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+      if (/^(wa\.me|chat\.whatsapp\.com|api\.whatsapp\.com)\//i.test(raw)) {
+        return `https://${raw}`;
+      }
       const digits = raw.replace(/[^0-9]/g, "");
       const fullNumber = digits.startsWith("88") ? digits : digits.startsWith("0") ? `88${digits}` : digits;
       return `https://wa.me/${fullNumber}`;
@@ -335,8 +347,7 @@ const Footer = () => {
 
             {/* Store Information */}
             <p className="text-xs sm:text-[13px] text-white/80 leading-relaxed mb-4">
-              {storefront?.footerCaption ||
-                `${hydratedBrandName} - Your trusted online shopping destination with authentic products and fast delivery.`}
+              {`${hydratedBrandName} - Your trusted online shopping destination with authentic products and fast delivery.`}
             </p>
 
             {/* Direct Contact Details */}
@@ -344,7 +355,18 @@ const Footer = () => {
               {contactAddress && (
                 <div className="flex items-start gap-2">
                   <FiMapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#a0db86]" />
-                  <span>{contactAddress}</span>
+                  {contactAddressLink ? (
+                    <a
+                      href={contactAddressLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline hover:text-white"
+                    >
+                      {contactAddress}
+                    </a>
+                  ) : (
+                    <span>{contactAddress}</span>
+                  )}
                 </div>
               )}
               {contactEmail && (
@@ -361,7 +383,12 @@ const Footer = () => {
               {contactPhone2 && (
                 <div className="flex items-center gap-2">
                   <FiPhone className="w-3.5 h-3.5 shrink-0 text-[#a0db86]" />
-                  <span>{contactPhone2}</span>
+                  <a
+                    href={`tel:${contactPhone2.replace(/\s+/g, "")}`}
+                    className="hover:underline hover:text-white"
+                  >
+                    {contactPhone2}
+                  </a>
                 </div>
               )}
             </div>
@@ -376,7 +403,10 @@ const Footer = () => {
           
           {/* Copyright */}
           <div className="text-xs text-white/70 text-center sm:text-left">
-            <span>Copyright &copy; {currentYear} {hydratedBrandName}. All rights reserved.</span>
+            <span>
+              {footerCaption ||
+                `Copyright \u00A9 ${currentYear} ${hydratedBrandName}. All rights reserved.`}
+            </span>
           </div>
 
           {/* Payment Method Icons */}

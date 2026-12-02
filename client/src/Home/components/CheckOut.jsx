@@ -555,11 +555,19 @@ const CheckOut = () => {
           })
           .filter(Boolean);
 
-        const response = await axios.post(`${baseUrl}/coupons/apply`, {
-          code: normalizedCode,
-          subtotal,
-          items: couponItems,
-        });
+        const token =
+          typeof window !== "undefined" ? localStorage.getItem("token") : "";
+        const response = await axios.post(
+          `${baseUrl}/coupons/apply`,
+          {
+            code: normalizedCode,
+            subtotal,
+            items: couponItems,
+          },
+          token
+            ? { headers: { Authorization: `Bearer ${token}` } }
+            : undefined,
+        );
 
         const discountValue = Number(response.data?.discount || 0);
         const couponData = {
@@ -1729,6 +1737,56 @@ const CheckOut = () => {
                 ) : null}
 
 
+
+                {/* Coupon Code Box */}
+                <div className="rounded-xl border border-[#e3ece0] bg-[#f7faf5] p-3">
+                  {appliedCoupon?.code ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FiTag className="h-4 w-4 shrink-0 text-[#487833]" />
+                        <span className="truncate text-xs font-bold text-[#2c4e1e]">
+                          Coupon Applied: {appliedCoupon.code}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => clearAppliedCoupon(true)}
+                        className="shrink-0 text-xs font-semibold text-red-600 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <FiTag className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="text"
+                          value={couponCode}
+                          onChange={(e) =>
+                            setCouponCode(e.target.value.toUpperCase())
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              applyCoupon();
+                            }
+                          }}
+                          placeholder="Enter coupon code"
+                          className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-gray-900 placeholder:text-gray-400 focus:border-[#487833] focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isApplyingCoupon}
+                        onClick={() => applyCoupon()}
+                        className="shrink-0 rounded-lg bg-[#487833] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#3a6328] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                      >
+                        {isApplyingCoupon ? "Applying..." : "Apply"}
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 {discount > 0 ? (
                   <div className="flex items-center justify-between rounded-xl bg-[#eaf4e4] px-4 py-3">

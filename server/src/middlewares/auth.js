@@ -58,4 +58,29 @@ const auth = async (req, res, next) => {
   }
 };
 
+const optionalAuth = async (req, _res, next) => {
+  try {
+    const authHeader = req.header("Authorization");
+    if (!authHeader) return next();
+
+    const token = authHeader.replace("Bearer ", "").trim();
+    if (!token) return next();
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findOne({
+      _id: decoded._id,
+      "tokens.token": token,
+    });
+
+    if (user) {
+      req.token = token;
+      req.user = user;
+    }
+  } catch {
+    // Guest or expired token falls through as unauthenticated
+  }
+  return next();
+};
+
 module.exports = auth;
+module.exports.optionalAuth = optionalAuth;

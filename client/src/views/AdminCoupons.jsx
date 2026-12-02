@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { toast } from "react-hot-toast";
 import {
@@ -20,18 +20,56 @@ const getAuthHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
+const APPLY_CONDITION_CARDS = [
+  {
+    id: "product_specific",
+    title: "Product-specific",
+    description: "Restrict to specific products",
+  },
+  {
+    id: "category_specific",
+    title: "Category-specific",
+    description: "Restrict to product categories",
+  },
+  {
+    id: "user_specific",
+    title: "User-specific",
+    description: "Restrict to specific users",
+  },
+  {
+    id: "multi_buy",
+    title: "Multi-buy",
+    description: "Buy X quantity of product",
+  },
+  {
+    id: "min_orders",
+    title: "Min orders",
+    description: "Customer must have placed N orders",
+  },
+  {
+    id: "none",
+    title: "No restriction",
+    description: "Apply coupon to everyone",
+  },
+];
+
 const initialFormState = {
   code: "",
   image: "",
   offerType: "discount",
-  discountType: "percentage",
+  discountType: "fixed",
   discountValue: "",
   applicabilityMode: "global",
+  applyCondition: "none",
   targetCategoryTypes: [],
   targetCategories: [],
   targetProducts: [],
-  minPurchase: "",
+  targetUsers: [],
+  minQuantity: "",
+  minOrders: "",
+  minPurchase: "0",
   maxDiscount: "",
+  startDate: "",
   validUntil: "",
   usageLimit: "",
   isActive: true,
@@ -183,6 +221,7 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
   const [coupons, setCoupons] = useState([]);
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -192,6 +231,7 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
   const [categoryTypeSearch, setCategoryTypeSearch] = useState("");
   const [categorySearch, setCategorySearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
+  const [userSearch, setUserSearch] = useState("");
   const [comboProductSearch, setComboProductSearch] = useState("");
   const [categoryNamesEnabled, setCategoryNamesEnabled] = useState(false);
   const [productsEnabled, setProductsEnabled] = useState(false);
@@ -234,13 +274,25 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
     }
   }, []);
 
+  const fetchUsers = useCallback(async () => {
+    try {
+      const response = await axios.get(`${baseUrl}/auth/admin/all-users`, {
+        headers: getAuthHeaders(),
+      });
+      setUsers(response.data?.users || response.data || []);
+    } catch {
+      setUsers([]);
+    }
+  }, []);
+
   useEffect(() => {
     if (isAdmin) {
       fetchCoupons();
       fetchCategories();
       fetchProducts();
+      fetchUsers();
     }
-  }, [isAdmin, fetchCoupons, fetchCategories, fetchProducts]);
+  }, [isAdmin, fetchCoupons, fetchCategories, fetchProducts, fetchUsers]);
 
   const resetForm = () => {
     setForm(initialFormState);
@@ -248,6 +300,7 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
     setCategoryTypeSearch("");
     setCategorySearch("");
     setProductSearch("");
+    setUserSearch("");
     setComboProductSearch("");
     setCategoryNamesEnabled(false);
     setProductsEnabled(false);
@@ -287,27 +340,48 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
     });
   };
 
-  const buildPayload = () => ({
-    code: form.code.trim().toUpperCase(),
-    image: String(form.image || "").trim(),
-    offerType: form.offerType,
-    discountType: form.discountType,
-    applicabilityMode: form.applicabilityMode,
-    targetCategoryTypes: form.targetCategoryTypes.filter(Boolean),
-    targetCategories: form.targetCategories.filter(Boolean),
-    targetProducts: form.targetProducts.filter(Boolean),
-    discountValue:
-      form.offerType === "free_shipping"
-        ? Number(form.discountValue || 0)
-        : Number(form.discountValue),
-    minPurchase: form.minPurchase === "" ? 0 : Number(form.minPurchase),
-    maxDiscount: form.maxDiscount === "" ? null : Number(form.maxDiscount),
-    validUntil: form.validUntil,
-    usageLimit: form.usageLimit === "" ? null : Number(form.usageLimit),
-    isActive: Boolean(form.isActive),
-    requiredProducts:
-      form.offerType === "combo" ? form.requiredProducts.filter(Boolean) : [],
-  });
+  const buildPayload = () => {
+    const condition = form.applyCondition || "none";
+    const isCatalogTargeted =
+      condition === "product_specific" || condition === "category_specific";
+
+    return {
+      code: form.code.trim().toUpperCase(),
+      image: String(form.image || "").trim(),
+      offerType: form.offerType || "discount",
+      discountType: form.discountType,
+      applicabilityMode: isCatalogTargeted ? "targeted" : "global",
+      applyCondition: condition,
+      targetCategoryTypes: isCatalogTargeted
+        ? form.targetCategoryTypes.filter(Boolean)
+        : [],
+      targetCategories:
+        condition === "category_specific"
+          ? form.targetCategories.filter(Boolean)
+          : [],
+      targetProducts:
+        condition === "product_specific"
+          ? form.targetProducts.filter(Boolean)
+          : [],
+      targetUsers:
+        condition === "user_specific" ? form.targetUsers.filter(Boolean) : [],
+      minQuantity:
+        condition === "multi_buy" ? Number(form.minQuantity || 0) : 0,
+      minOrders: condition === "min_orders" ? Number(form.minOrders || 0) : 0,
+      discountValue:
+        form.offerType === "free_shipping"
+          ? Number(form.discountValue || 0)
+          : Number(form.discountValue),
+      minPurchase: form.minPurchase === "" ? 0 : Number(form.minPurchase),
+      maxDiscount: form.maxDiscount === "" ? null : Number(form.maxDiscount),
+      startDate: form.startDate || null,
+      validUntil: form.validUntil,
+      usageLimit: form.usageLimit === "" ? null : Number(form.usageLimit),
+      isActive: Boolean(form.isActive),
+      requiredProducts:
+        form.offerType === "combo" ? form.requiredProducts.filter(Boolean) : [],
+    };
+  };
 
   const validateForm = () => {
     if (!form.code.trim()) {
@@ -329,17 +403,56 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
     }
 
     if (
-      form.applicabilityMode === "targeted" &&
-      form.targetCategoryTypes.length === 0 &&
-      form.targetCategories.length === 0 &&
+      form.applyCondition === "product_specific" &&
       form.targetProducts.length === 0
     ) {
-      toast.error("Select at least one category type, category, or product");
+      toast.error("Select at least one product");
+      return false;
+    }
+
+    if (
+      form.applyCondition === "category_specific" &&
+      form.targetCategories.length === 0
+    ) {
+      toast.error("Select at least one category");
+      return false;
+    }
+
+    if (
+      form.applyCondition === "user_specific" &&
+      form.targetUsers.length === 0
+    ) {
+      toast.error("Select at least one user");
+      return false;
+    }
+
+    if (
+      form.applyCondition === "multi_buy" &&
+      (!form.minQuantity || Number(form.minQuantity) < 1)
+    ) {
+      toast.error("Minimum quantity must be at least 1");
+      return false;
+    }
+
+    if (
+      form.applyCondition === "min_orders" &&
+      (!form.minOrders || Number(form.minOrders) < 1)
+    ) {
+      toast.error("Minimum orders must be at least 1");
       return false;
     }
 
     if (!form.validUntil) {
-      toast.error("Expiry date is required");
+      toast.error("End date is required");
+      return false;
+    }
+
+    if (
+      form.startDate &&
+      form.validUntil &&
+      new Date(form.startDate) > new Date(form.validUntil)
+    ) {
+      toast.error("End date must be on or after start date");
       return false;
     }
 
@@ -413,22 +526,53 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
           .filter(Boolean)
       : [];
 
+    const nextTargetUsers = Array.isArray(coupon.targetUsers)
+      ? coupon.targetUsers
+          .map((entry) => entry?._id || entry)
+          .filter(Boolean)
+      : [];
+    const inferredCondition =
+      coupon.applyCondition && coupon.applyCondition !== "none"
+        ? coupon.applyCondition
+        : nextTargetProducts.length > 0
+          ? "product_specific"
+          : nextTargetCategories.length > 0
+            ? "category_specific"
+            : nextTargetUsers.length > 0
+              ? "user_specific"
+              : Number(coupon.minQuantity || 0) > 0
+                ? "multi_buy"
+                : Number(coupon.minOrders || 0) > 0
+                  ? "min_orders"
+                  : "none";
+
     setEditingId(coupon._id);
     setForm({
       code: coupon.code || "",
       image: coupon.image || "",
       offerType: coupon.offerType || "discount",
-      discountType: coupon.discountType || "percentage",
+      discountType: coupon.discountType || "fixed",
       discountValue: String(coupon.discountValue ?? ""),
       applicabilityMode: coupon.applicabilityMode || "global",
+      applyCondition: inferredCondition,
       targetCategoryTypes: nextTargetCategoryTypes,
       targetCategories: nextTargetCategories,
       targetProducts: nextTargetProducts,
-      minPurchase: String(coupon.minPurchase ?? ""),
+      targetUsers: nextTargetUsers,
+      minQuantity:
+        coupon.minQuantity && Number(coupon.minQuantity) > 0
+          ? String(coupon.minQuantity)
+          : "",
+      minOrders:
+        coupon.minOrders && Number(coupon.minOrders) > 0
+          ? String(coupon.minOrders)
+          : "",
+      minPurchase: String(coupon.minPurchase ?? "0"),
       maxDiscount:
         coupon.maxDiscount === null || coupon.maxDiscount === undefined
           ? ""
           : String(coupon.maxDiscount),
+      startDate: toDateInputValue(coupon.startDate),
       validUntil: toDateInputValue(coupon.validUntil),
       usageLimit:
         coupon.usageLimit === null || coupon.usageLimit === undefined
@@ -545,23 +689,34 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
 
   const filteredProducts = useMemo(() => {
     const needle = productSearch.trim().toLowerCase();
-    if (form.targetCategories.length === 0) return [];
 
     return products.filter((product) => {
-      const categoryId = resolveProductCategoryId(product);
-      if (!selectedCategoryIdSet.has(categoryId)) {
-        return false;
+      if (form.targetCategories.length > 0 && form.applyCondition === "category_specific") {
+        const categoryId = resolveProductCategoryId(product);
+        if (!selectedCategoryIdSet.has(categoryId)) {
+          return false;
+        }
       }
       const haystack =
         `${product?.title || ""} ${product?.brand || ""} ${product?.category?.name || ""}`.toLowerCase();
       return !needle || haystack.includes(needle);
     });
   }, [
+    form.applyCondition,
     form.targetCategories.length,
     productSearch,
     products,
     selectedCategoryIdSet,
   ]);
+
+  const filteredUsers = useMemo(() => {
+    const needle = userSearch.trim().toLowerCase();
+    return (Array.isArray(users) ? users : []).filter((u) => {
+      const haystack =
+        `${u?.name || ""} ${u?.email || ""} ${u?.phone || ""}`.toLowerCase();
+      return !needle || haystack.includes(needle);
+    });
+  }, [userSearch, users]);
 
   const filteredComboProducts = useMemo(() => {
     const needle = comboProductSearch.trim().toLowerCase();
@@ -606,120 +761,6 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
     [form.requiredProducts, products],
   );
 
-  useEffect(() => {
-    if (form.applicabilityMode !== "targeted") {
-      setCategoryNamesEnabled(false);
-      setProductsEnabled(false);
-      return;
-    }
-
-    if (form.targetCategoryTypes.length === 0) {
-      setCategoryNamesEnabled(false);
-      setProductsEnabled(false);
-    }
-  }, [form.applicabilityMode, form.targetCategoryTypes.length]);
-
-  useEffect(() => {
-    if (form.targetCategoryTypes.length === 0) {
-      setForm((prev) => {
-        if (
-          prev.targetCategories.length === 0 &&
-          prev.targetProducts.length === 0
-        ) {
-          return prev;
-        }
-        return {
-          ...prev,
-          targetCategories: [],
-          targetProducts: [],
-        };
-      });
-      return;
-    }
-
-    const allowedTypes = new Set(normalizedSelectedCategoryTypes);
-    const allowedCategoryIds = new Set(
-      categories
-        .filter((category) =>
-          allowedTypes.has(
-            String(category?.type || "General")
-              .trim()
-              .toLowerCase(),
-          ),
-        )
-        .map((category) => String(category?._id || "")),
-    );
-
-    setForm((prev) => {
-      const nextCategories = prev.targetCategories.filter((entry) =>
-        allowedCategoryIds.has(String(entry || "")),
-      );
-      const nextProducts = prev.targetProducts.filter((entry) => {
-        const product = products.find(
-          (productItem) =>
-            String(productItem?._id || "") === String(entry || ""),
-        );
-        if (!product) return false;
-        return allowedCategoryIds.has(resolveProductCategoryId(product));
-      });
-
-      if (
-        nextCategories.length === prev.targetCategories.length &&
-        nextProducts.length === prev.targetProducts.length
-      ) {
-        return prev;
-      }
-
-      return {
-        ...prev,
-        targetCategories: nextCategories,
-        targetProducts: nextProducts,
-      };
-    });
-  }, [
-    categories,
-    normalizedSelectedCategoryTypes,
-    products,
-    form.targetCategoryTypes.length,
-  ]);
-
-  useEffect(() => {
-    if (form.targetCategories.length === 0) {
-      setProductsEnabled(false);
-      setForm((prev) => {
-        if (prev.targetProducts.length === 0) return prev;
-        return {
-          ...prev,
-          targetProducts: [],
-        };
-      });
-      return;
-    }
-
-    const allowedCategoryIds = new Set(
-      form.targetCategories.map((entry) => String(entry || "")),
-    );
-    setForm((prev) => {
-      const nextProducts = prev.targetProducts.filter((entry) => {
-        const product = products.find(
-          (productItem) =>
-            String(productItem?._id || "") === String(entry || ""),
-        );
-        if (!product) return false;
-        return allowedCategoryIds.has(resolveProductCategoryId(product));
-      });
-
-      if (nextProducts.length === prev.targetProducts.length) {
-        return prev;
-      }
-
-      return {
-        ...prev,
-        targetProducts: nextProducts,
-      };
-    });
-  }, [form.targetCategories, products]);
-
   if (!isAdmin) {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-8 text-center">
@@ -736,31 +777,34 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
       <div className="space-y-8">
         <section className="space-y-6">
           <form onSubmit={handleSubmit} className={sectionClassName}>
-            <div className="space-y-8">
-              <section className="space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-lg font-semibold text-slate-950">
-                      Coupon Setup
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Configure identity, discount behavior, and coverage mode.
-                    </p>
-                  </div>
-                  <label className="inline-flex items-center gap-3 rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      name="isActive"
-                      checked={form.isActive}
-                      onChange={handleInputChange}
-                    />
-                    Active
-                  </label>
-                </div>
+            <div className="space-y-6">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <h2 className="text-lg font-bold text-slate-900">
+                  {editingId ? "Edit Coupon" : "Add Coupon"}
+                </h2>
+                {editingId ? (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    title="Cancel edit"
+                  >
+                    <FiX className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
 
-                <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  <label className="order-1">
-                    <span className={labelClassName}>Code</span>
+              {/* Basic Info */}
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-slate-800">
+                  Basic Info
+                </h3>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Coupon Code
+                    </span>
                     <input
                       name="code"
                       value={form.code}
@@ -770,87 +814,10 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                     />
                   </label>
 
-                  <div className="order-4 md:col-span-2 lg:col-span-3">
-                    <span className={labelClassName}>Coupon Image (Optional)</span>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                      {form.image ? (
-                        <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <img
-                            src={toImageUrl(form.image)}
-                            alt="Coupon preview"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      ) : null}
-                      <input
-                        name="image"
-                        value={form.image}
-                        onChange={handleInputChange}
-                        placeholder="https://... or upload an image"
-                        className={fieldClassName}
-                      />
-                      <label className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-700 transition hover:border-slate-900 hover:text-black">
-                        Upload Image
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
-                          onChange={handleCouponImageUpload}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <label className="order-2">
-                    <span className={labelClassName}>Offer Type</span>
-                    <SearchableSelect
-                      value={form.offerType}
-                      onChange={(value) =>
-                        handleInputChange({
-                          target: { name: "offerType", value },
-                        })
-                      }
-                      options={[
-                        { value: "discount", label: "Discount Offer" },
-                        {
-                          value: "free_shipping",
-                          label: "Free Delivery Offer",
-                        },
-                        { value: "combo", label: "Combo Offer" },
-                      ]}
-                      placeholder="Offer Type"
-                      searchable={false}
-                      portal
-                      className="min-w-0"
-                      buttonClassName={fieldClassName}
-                      menuClassName="rounded-xl"
-                    />
-                  </label>
-
-                  <label className="order-3 md:col-span-2 lg:col-span-3">
-                    <span className={labelClassName}>Scope</span>
-                    <SearchableSelect
-                      value={form.applicabilityMode}
-                      onChange={(value) =>
-                        handleInputChange({
-                          target: { name: "applicabilityMode", value },
-                        })
-                      }
-                      options={[
-                        { value: "global", label: "Global Coupon" },
-                        { value: "targeted", label: "Targeted Coupon" },
-                      ]}
-                      placeholder="Scope"
-                      searchable={false}
-                      portal
-                      className="min-w-0"
-                      buttonClassName={fieldClassName}
-                      menuClassName="rounded-xl"
-                    />
-                  </label>
-
-                  <label className="order-5">
-                    <span className={labelClassName}>Discount Type</span>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Discount Type
+                    </span>
                     <SearchableSelect
                       value={form.discountType}
                       onChange={(value) =>
@@ -859,8 +826,8 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                         })
                       }
                       options={[
+                        { value: "fixed", label: "Flat Amount" },
                         { value: "percentage", label: "Percentage" },
-                        { value: "fixed", label: "Fixed Value" },
                       ]}
                       placeholder="Discount Type"
                       searchable={false}
@@ -871,8 +838,10 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                     />
                   </label>
 
-                  <label className="order-6">
-                    <span className={labelClassName}>Value</span>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Discount Value
+                    </span>
                     <input
                       type="number"
                       min="0"
@@ -888,22 +857,10 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                     />
                   </label>
 
-                  {form.applicabilityMode === "global" ? (
-                    <div className="order-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 md:col-span-2 lg:col-span-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">
-                        Coupon Reach
-                      </p>
-                      <p className="mt-2 text-sm font-semibold text-slate-950">
-                        Full catalog coverage
-                      </p>
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
-                        This coupon works across the complete storefront.
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <label className="order-7">
-                    <span className={labelClassName}>Minimum Purchase</span>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Min Order Amount
+                    </span>
                     <input
                       type="number"
                       min="0"
@@ -911,27 +868,69 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                       name="minPurchase"
                       value={form.minPurchase}
                       onChange={handleInputChange}
-                      placeholder="0.00"
+                      placeholder="0"
                       className={fieldClassName}
                     />
                   </label>
 
-                  <label className="order-8">
-                    <span className={labelClassName}>Max Discount</span>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Max Uses
+                    </span>
                     <input
                       type="number"
-                      min="0"
-                      step="0.01"
-                      name="maxDiscount"
-                      value={form.maxDiscount}
+                      min="1"
+                      step="1"
+                      name="usageLimit"
+                      value={form.usageLimit}
                       onChange={handleInputChange}
-                      placeholder="50.00"
+                      placeholder="Unlimited"
                       className={fieldClassName}
                     />
                   </label>
 
-                  <label className="order-9">
-                    <span className={labelClassName}>Expiry Date</span>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Status
+                    </span>
+                    <SearchableSelect
+                      value={form.isActive ? "active" : "inactive"}
+                      onChange={(value) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          isActive: value === "active",
+                        }))
+                      }
+                      options={[
+                        { value: "active", label: "Active" },
+                        { value: "inactive", label: "Inactive" },
+                      ]}
+                      placeholder="Status"
+                      searchable={false}
+                      portal
+                      className="min-w-0"
+                      buttonClassName={fieldClassName}
+                      menuClassName="rounded-xl"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      Start Date
+                    </span>
+                    <input
+                      type="date"
+                      name="startDate"
+                      value={form.startDate}
+                      onChange={handleInputChange}
+                      className={fieldClassName}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                      End Date
+                    </span>
                     <input
                       type="date"
                       name="validUntil"
@@ -940,407 +939,133 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                       className={fieldClassName}
                     />
                   </label>
-
-                  <label className="order-10">
-                    <span className={labelClassName}>Usage Limit</span>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      name="usageLimit"
-                      value={form.usageLimit}
-                      onChange={handleInputChange}
-                      placeholder="500"
-                      className={fieldClassName}
-                    />
-                  </label>
-
-                  {form.applicabilityMode === "targeted" ? (
-                    <div className="order-4 space-y-5 md:col-span-2 lg:col-span-3">
-                      <div className="rounded-[28px] border border-slate-200 bg-[linear-gradient(180deg,#ffffff_0%,#f8fafc_100%)] px-5 pb-5 pt-4 shadow-[0_18px_44px_rgba(8,23,68,0.04)] sm:px-6 sm:pb-6 sm:pt-5">
-                        <div className="text-left">
-                          <h2 className="text-lg font-semibold text-slate-950">
-                            Target Catalog
-                          </h2>
-                          <p className="mt-1 text-sm leading-6 text-slate-500">
-                            Build the coupon chain step by step. Start from
-                            category type, activate category names when needed,
-                            then activate products under the chosen categories.
-                          </p>
-                        </div>
-                        <div className="mt-4 space-y-4">
-                          <SelectionPanel
-                            title="Category Type"
-                            description="Choose one or more catalog type groups."
-                            items={filteredCategoryTypes}
-                            selectedValues={form.targetCategoryTypes}
-                            onToggle={(value) =>
-                              toggleSelection("targetCategoryTypes", value)
-                            }
-                            onClear={() =>
-                              setForm((prev) => ({
-                                ...prev,
-                                targetCategoryTypes: [],
-                                targetCategories: [],
-                                targetProducts: [],
-                              }))
-                            }
-                            searchValue={categoryTypeSearch}
-                            onSearchChange={setCategoryTypeSearch}
-                            searchPlaceholder="Search category type"
-                            emptyText="No category types found."
-                            getKey={(item) => item}
-                            renderContent={(item, checked) => (
-                              <div className="min-w-0">
-                                <p
-                                  className={`truncate font-semibold ${
-                                    checked ? "text-white" : "text-slate-950"
-                                  }`}
-                                >
-                                  {item}
-                                </p>
-                                <p
-                                  className={`mt-1 text-xs ${
-                                    checked ? "text-slate-200" : "text-slate-500"
-                                  }`}
-                                >
-                                  Catalog grouping
-                                </p>
-                              </div>
-                            )}
-                            selectedLabel="selected"
-                            columnsClassName="grid-cols-1"
-                          />
-
-                          <div
-                            className={`rounded-[22px] border bg-white p-4 transition ${
-                              categoryNamesEnabled
-                                ? "border-slate-950 shadow-[0_16px_36px_rgba(8,23,68,0.06)]"
-                                : "border-slate-200"
-                            }`}
-                          >
-                            <div className="flex flex-col items-start gap-3">
-                              <div>
-                                <p className="text-sm font-semibold text-slate-950">
-                                  Category Name Layer
-                                </p>
-                                <p className="mt-1 text-xs leading-5 text-slate-500">
-                                  After selecting category type, activate this
-                                  layer to choose the matching category names
-                                  only.
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={form.targetCategoryTypes.length === 0}
-                                onClick={() => {
-                                  setCategoryNamesEnabled((prev) => {
-                                    const nextValue = !prev;
-                                    if (!nextValue) {
-                                      setProductsEnabled(false);
-                                      setForm((current) => ({
-                                        ...current,
-                                        targetCategories: [],
-                                        targetProducts: [],
-                                      }));
-                                    }
-                                    return nextValue;
-                                  });
-                                }}
-                                className={`${neutralInlineToggleClass(categoryNamesEnabled)} disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400`}
-                              >
-                                {categoryNamesEnabled
-                                  ? "Category Names Active"
-                                  : "Activate Category Names"}
-                              </button>
-                            </div>
-                          </div>
-
-                          {categoryNamesEnabled ? (
-                            <SelectionPanel
-                              title="Category Name"
-                              description="Only names from the selected category type appear here."
-                              items={filteredCategories}
-                              selectedValues={form.targetCategories}
-                              onToggle={(value) =>
-                                toggleSelection("targetCategories", value)
-                              }
-                              onClear={() =>
-                                setForm((prev) => ({
-                                  ...prev,
-                                  targetCategories: [],
-                                  targetProducts: [],
-                                }))
-                              }
-                              searchValue={categorySearch}
-                              onSearchChange={setCategorySearch}
-                              searchPlaceholder="Search category name"
-                              emptyText="Select a category type first to load category names."
-                              getKey={(item) => String(item?._id || "")}
-                              renderContent={(item, checked) => (
-                                <div className="min-w-0">
-                                  <p
-                                    className={`truncate font-semibold ${
-                                      checked ? "text-white" : "text-slate-950"
-                                    }`}
-                                  >
-                                    {item?.name || "Unnamed category"}
-                                  </p>
-                                  <p
-                                    className={`mt-1 text-xs ${
-                                      checked ? "text-slate-200" : "text-slate-500"
-                                    }`}
-                                  >
-                                    {item?.type || "General"}
-                                  </p>
-                                </div>
-                              )}
-                              selectedLabel="selected"
-                              columnsClassName="grid-cols-1"
-                            />
-                          ) : null}
-
-                          {categoryNamesEnabled ? (
-                            <div
-                              className={`rounded-[22px] border bg-white p-4 transition ${
-                                productsEnabled
-                                  ? "border-slate-950 shadow-[0_16px_36px_rgba(8,23,68,0.06)]"
-                                  : "border-slate-200"
-                              }`}
-                            >
-                              <div className="flex flex-col items-start gap-3">
-                                <div>
-                                  <p className="text-sm font-semibold text-slate-950">
-                                    Product Layer
-                                  </p>
-                                  <p className="mt-1 text-xs leading-5 text-slate-500">
-                                    Activate products when you want the coupon
-                                    to focus on selected products from the
-                                    chosen category names.
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={form.targetCategories.length === 0}
-                                  onClick={() => {
-                                    setProductsEnabled((prev) => {
-                                      const nextValue = !prev;
-                                      if (!nextValue) {
-                                        setForm((current) => ({
-                                          ...current,
-                                          targetProducts: [],
-                                        }));
-                                      }
-                                      return nextValue;
-                                    });
-                                  }}
-                                  className={`${neutralInlineToggleClass(productsEnabled)} disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400`}
-                                >
-                                  {productsEnabled
-                                    ? "Products Active"
-                                    : "Activate Products"}
-                                </button>
-                              </div>
-                            </div>
-                          ) : null}
-
-                          {productsEnabled ? (
-                            <SelectionPanel
-                              title="Products"
-                              description="Only products from the selected category names appear here."
-                              items={filteredProducts}
-                              selectedValues={form.targetProducts}
-                              onToggle={(value) =>
-                                toggleSelection("targetProducts", value)
-                              }
-                              onClear={() =>
-                                setForm((prev) => ({
-                                  ...prev,
-                                  targetProducts: [],
-                                }))
-                              }
-                              searchValue={productSearch}
-                              onSearchChange={setProductSearch}
-                              searchPlaceholder="Search products"
-                              emptyText="Select category names first to load matching products."
-                              getKey={(item) => String(item?._id || "")}
-                              renderContent={(item, checked) => {
-                                const imageUrl = toImageUrl(item?.images?.[0]);
-                                return (
-                                  <div className="flex min-w-0 items-start gap-3">
-                                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-                                      {imageUrl ? (
-                                        <img
-                                          src={imageUrl}
-                                          alt={item?.title || "Product"}
-                                          className="h-full w-full object-cover"
-                                        />
-                                      ) : (
-                                        <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
-                                          No Image
-                                        </div>
-                                      )}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <p
-                                        className={`truncate font-semibold ${
-                                          checked ? "text-white" : "text-slate-950"
-                                        }`}
-                                      >
-                                        {item?.title || "Untitled product"}
-                                      </p>
-                                      <p
-                                        className={`mt-1 text-xs ${
-                                          checked ? "text-slate-200" : "text-slate-500"
-                                        }`}
-                                      >
-                                        {item?.brand ||
-                                          item?.category?.name ||
-                                          "Catalog product"}
-                                      </p>
-                                      <p
-                                        className={`mt-2 text-sm font-semibold ${
-                                          checked ? "text-white" : "text-slate-900"
-                                        }`}
-                                      >
-                                        {formatMoney(item?.price)}
-                                      </p>
-                                    </div>
-                                  </div>
-                                );
-                              }}
-                              selectedLabel="selected"
-                              columnsClassName="grid-cols-1"
-                            />
-                          ) : null}
-
-                          {(form.targetCategoryTypes.length > 0 ||
-                            selectedCategories.length > 0 ||
-                            selectedProducts.length > 0) && (
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                              <div className="flex flex-wrap gap-2">
-                                {form.targetCategoryTypes.map((entry) => (
-                                  <button
-                                    key={entry}
-                                    type="button"
-                                    onClick={() =>
-                                      toggleSelection(
-                                        "targetCategoryTypes",
-                                        entry,
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-black"
-                                  >
-                                    <span>{entry}</span>
-                                    <FiX className="h-3.5 w-3.5" />
-                                  </button>
-                                ))}
-                                {selectedCategories.map((category) => (
-                                  <button
-                                    key={category._id}
-                                    type="button"
-                                    onClick={() =>
-                                      toggleSelection(
-                                        "targetCategories",
-                                        String(category._id),
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-black"
-                                  >
-                                    <span>{category.name}</span>
-                                    <FiX className="h-3.5 w-3.5" />
-                                  </button>
-                                ))}
-                                {selectedProducts.map((product) => (
-                                  <button
-                                    key={product._id}
-                                    type="button"
-                                    onClick={() =>
-                                      toggleSelection(
-                                        "targetProducts",
-                                        String(product._id),
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-black"
-                                  >
-                                    <span>{product.title}</span>
-                                    <FiX className="h-3.5 w-3.5" />
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
 
-                {form.offerType === "combo" ? (
-                  <div className="space-y-5">
-                    <div>
-                      <h2 className="text-lg font-semibold text-slate-950">
-                        Combo Products
-                      </h2>
-                      <p className="mt-1 text-sm text-slate-500">
-                        Pick the products that must be present before the combo
-                        coupon applies.
-                      </p>
-                    </div>
+                {/* Coupon Image for Home Page 5th Section */}
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                    Coupon Image (Home Page 5-Second Popup)
+                  </span>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    {form.image ? (
+                      <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                        <img
+                          src={toImageUrl(form.image)}
+                          alt="Coupon preview"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : null}
+                    <input
+                      name="image"
+                      value={form.image}
+                      onChange={handleInputChange}
+                      placeholder="https://... or upload an image"
+                      className={fieldClassName}
+                    />
+                    <label className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-700 transition hover:border-slate-900 hover:text-black">
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleCouponImageUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
 
+              {/* Apply Condition (6 Cards matching design) */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-slate-800">
+                  Apply Condition
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {APPLY_CONDITION_CARDS.map((card) => {
+                    const selected = form.applyCondition === card.id;
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            applyCondition: card.id,
+                            applicabilityMode:
+                              card.id === "product_specific" ||
+                              card.id === "category_specific"
+                                ? "targeted"
+                                : "global",
+                          }))
+                        }
+                        className={`rounded-xl border px-4 py-3.5 text-center transition cursor-pointer ${
+                          selected
+                            ? "border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/20"
+                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        <p
+                          className={`text-sm font-semibold ${
+                            selected ? "text-emerald-900" : "text-slate-800"
+                          }`}
+                        >
+                          {card.title}
+                        </p>
+                        <p
+                          className={`mt-0.5 text-xs ${
+                            selected ? "text-emerald-700" : "text-slate-500"
+                          }`}
+                        >
+                          {card.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Condition-specific configuration */}
+                {form.applyCondition === "product_specific" ? (
+                  <div className="pt-2">
                     <SelectionPanel
-                      title="Combo Product Selection"
-                      description="Choose all required products."
-                      items={filteredComboProducts}
-                      selectedValues={form.requiredProducts}
-                      onToggle={(value) =>
-                        toggleSelection("requiredProducts", value)
-                      }
+                      title="Select Products"
+                      description="Restrict this coupon to selected products."
+                      items={filteredProducts}
+                      selectedValues={form.targetProducts}
+                      onToggle={(value) => toggleSelection("targetProducts", value)}
                       onClear={() =>
-                        setForm((prev) => ({ ...prev, requiredProducts: [] }))
+                        setForm((prev) => ({ ...prev, targetProducts: [] }))
                       }
-                      searchValue={comboProductSearch}
-                      onSearchChange={setComboProductSearch}
-                      searchPlaceholder="Search combo products"
+                      searchValue={productSearch}
+                      onSearchChange={setProductSearch}
+                      searchPlaceholder="Search products"
                       emptyText="No products found."
                       getKey={(item) => String(item?._id || "")}
                       renderContent={(item, checked) => {
                         const imageUrl = toImageUrl(item?.images?.[0]);
                         return (
-                          <div className="flex min-w-0 items-start gap-3">
-                            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                               {imageUrl ? (
                                 <img
                                   src={imageUrl}
                                   alt={item?.title || "Product"}
                                   className="h-full w-full object-cover"
                                 />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
-                                  No Image
-                                </div>
-                              )}
+                              ) : null}
                             </div>
                             <div className="min-w-0">
                               <p
-                                className={`truncate font-semibold ${
-                                  checked ? "text-white" : "text-slate-950"
+                                className={`truncate text-sm font-semibold ${
+                                  checked ? "text-white" : "text-slate-900"
                                 }`}
                               >
                                 {item?.title || "Untitled product"}
                               </p>
                               <p
-                                className={`mt-1 text-xs ${
+                                className={`text-xs ${
                                   checked ? "text-slate-200" : "text-slate-500"
-                                }`}
-                              >
-                                {item?.brand ||
-                                  item?.category?.name ||
-                                  "Catalog product"}
-                              </p>
-                              <p
-                                className={`mt-2 text-sm font-semibold ${
-                                  checked ? "text-white" : "text-slate-900"
                                 }`}
                               >
                                 {formatMoney(item?.price)}
@@ -1350,57 +1075,145 @@ const AdminCoupons = ({ initialOfferType = "" }) => {
                         );
                       }}
                     />
-
-                    {selectedComboProducts.length > 0 ? (
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                        <div className="flex flex-wrap gap-2">
-                          {selectedComboProducts.map((product) => (
-                            <button
-                              key={product._id}
-                              type="button"
-                              onClick={() =>
-                                toggleSelection(
-                                  "requiredProducts",
-                                  String(product._id),
-                                )
-                              }
-                              className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:border-black"
-                            >
-                              <span>{product.title}</span>
-                              <FiX className="h-3.5 w-3.5" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 ) : null}
 
-                <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6">
-                  <div className="flex flex-wrap items-center gap-3">
-                    {editingId ? (
-                      <button
-                        type="button"
-                        onClick={resetForm}
-                        className="rounded-full border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-900 hover:text-black"
-                      >
-                        Cancel Edit
-                      </button>
-                    ) : null}
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="rounded-full bg-[var(--brand-theme-color)] px-6 py-3 text-sm font-bold text-[var(--brand-button-text-color)] shadow-[0_18px_32px_var(--brand-theme-shadow)] transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {saving
-                        ? "Saving..."
-                        : editingId
-                          ? "Update Coupon"
-                          : "Create Coupon"}
-                    </button>
+                {form.applyCondition === "category_specific" ? (
+                  <div className="pt-2">
+                    <SelectionPanel
+                      title="Select Categories"
+                      description="Restrict this coupon to selected categories."
+                      items={filteredCategories}
+                      selectedValues={form.targetCategories}
+                      onToggle={(value) =>
+                        toggleSelection("targetCategories", value)
+                      }
+                      onClear={() =>
+                        setForm((prev) => ({ ...prev, targetCategories: [] }))
+                      }
+                      searchValue={categorySearch}
+                      onSearchChange={setCategorySearch}
+                      searchPlaceholder="Search categories"
+                      emptyText="No categories found."
+                      getKey={(item) => String(item?._id || "")}
+                      renderContent={(item, checked) => (
+                        <div>
+                          <p
+                            className={`text-sm font-semibold ${
+                              checked ? "text-white" : "text-slate-900"
+                            }`}
+                          >
+                            {item?.name || "Category"}
+                          </p>
+                          <p
+                            className={`text-xs ${
+                              checked ? "text-slate-200" : "text-slate-500"
+                            }`}
+                          >
+                            {item?.type || "General"}
+                          </p>
+                        </div>
+                      )}
+                    />
                   </div>
-                </div>
-              </section>
+                ) : null}
+
+                {form.applyCondition === "user_specific" ? (
+                  <div className="pt-2">
+                    <SelectionPanel
+                      title="Select Users"
+                      description="Only selected logged-in users can apply this coupon."
+                      items={filteredUsers}
+                      selectedValues={form.targetUsers}
+                      onToggle={(value) => toggleSelection("targetUsers", value)}
+                      onClear={() =>
+                        setForm((prev) => ({ ...prev, targetUsers: [] }))
+                      }
+                      searchValue={userSearch}
+                      onSearchChange={setUserSearch}
+                      searchPlaceholder="Search by name, email, or phone"
+                      emptyText="No users found."
+                      getKey={(item) => String(item?._id || "")}
+                      renderContent={(item, checked) => (
+                        <div>
+                          <p
+                            className={`text-sm font-semibold ${
+                              checked ? "text-white" : "text-slate-900"
+                            }`}
+                          >
+                            {item?.name || "Unnamed User"}
+                          </p>
+                          <p
+                            className={`text-xs ${
+                              checked ? "text-slate-200" : "text-slate-500"
+                            }`}
+                          >
+                            {item?.phone || item?.email || ""}
+                          </p>
+                        </div>
+                      )}
+                    />
+                  </div>
+                ) : null}
+
+                {form.applyCondition === "multi_buy" ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <label className="block max-w-xs">
+                      <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Minimum Quantity (X)
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        name="minQuantity"
+                        value={form.minQuantity}
+                        onChange={handleInputChange}
+                        placeholder="e.g. 2"
+                        className={fieldClassName}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+
+                {form.applyCondition === "min_orders" ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <label className="block max-w-xs">
+                      <span className="mb-1.5 block text-xs font-medium text-slate-700">
+                        Minimum Orders Placed (N)
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        name="minOrders"
+                        value={form.minOrders}
+                        onChange={handleInputChange}
+                        placeholder="e.g. 3"
+                        className={fieldClassName}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? "Saving..." : editingId ? "Update" : "Add"}
+                </button>
+              </div>
             </div>
           </form>
         </section>

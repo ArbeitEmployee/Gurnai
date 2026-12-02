@@ -1855,10 +1855,22 @@ const getSettings = async (req, res) => {
   }
 };
 
-const getPublicSettings = async (_req, res) => {
+const getPublicSettings = async (req, res) => {
   try {
+    res.set(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, proxy-revalidate",
+    );
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    const bypassCache = Boolean(req?.query?._t);
     const now = Date.now();
-    if (publicSettingsCache.value && publicSettingsCache.expiresAt > now) {
+    if (
+      !bypassCache &&
+      publicSettingsCache.value &&
+      publicSettingsCache.expiresAt > now
+    ) {
       return res.json(publicSettingsCache.value);
     }
 

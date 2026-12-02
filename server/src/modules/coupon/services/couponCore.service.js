@@ -1,4 +1,4 @@
-﻿const Coupon = require("../../../models/Coupon.js");
+const Coupon = require("../../../models/Coupon.js");
 const Vendor = require("../../../models/Vendor.js");
 const Product = require("../../../models/Product.js");
 const Category = require("../../../models/Category.js");
@@ -47,6 +47,33 @@ const normalizeOfferType = (value) => {
   return ["discount", "free_shipping", "combo"].includes(normalized)
     ? normalized
     : "discount";
+};
+
+const parseEndOfDayDate = (value) => {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const parsed = new Date(`${raw}T23:59:59.999`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const APPLY_CONDITION_OPTIONS = [
+  "none",
+  "product_specific",
+  "category_specific",
+  "user_specific",
+  "multi_buy",
+  "min_orders",
+];
+
+const normalizeApplyCondition = (value, fallback = "none") => {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return APPLY_CONDITION_OPTIONS.includes(normalized) ? normalized : fallback;
 };
 
 const normalizeRequiredProducts = (value) => {
@@ -202,7 +229,9 @@ const resolveCouponVendorForPayload = async (req, vendorIdFromPayload) => {
 const applyCoupon = async (req, res) => {
   try {
     const { code, subtotal, items = [] } = req.body;
-    const validation = await validateCouponForSubtotal(code, subtotal, items);
+    const validation = await validateCouponForSubtotal(code, subtotal, items, {
+      userId: req.user?.id || req.user?._id || null,
+    });
 
     if (!validation.success) {
       return res.status(validation.status).json({
@@ -254,15 +283,20 @@ const createCoupon = async (req, res) => {
       discountValue,
       minPurchase,
       maxDiscount,
+      startDate,
       validUntil,
       usageLimit,
       isActive,
       vendorId,
       requiredProducts,
       applicabilityMode,
+      applyCondition,
       targetCategoryTypes,
       targetCategories,
       targetProducts,
+      targetUsers,
+      minQuantity,
+      minOrders,
     } = req.body;
 
     if (!code || !validUntil) {
@@ -302,13 +336,65 @@ const createCoupon = async (req, res) => {
       });
     }
 
-    const parsedValidUntil = new Date(validUntil);
-    if (Number.isNaN(parsedValidUntil.getTime())) {
+    const parsedValidUntil = parseEndOfDayDate(validUntil);
+    if (!parsedValidUntil) {
       return res.status(400).json({
         success: false,
         message: "Valid expiry date is required",
       });
     }
+
+    let parsedStartDate = null;
+    if (startDate !== undefined && startDate !== null && startDate !== "") {
+      parsedStartDate = new Date(startDate);
+      if (Number.isNaN(parsedStartDate.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: "Valid start date is required",
+        });
+      }
+      if (parsedStartDate > parsedValidUntil) {
+        return res.status(400).json({
+          success: false,
+          message: "End date must be on or after start date",
+        });
+      }
+    }
+
+    const normalizedApplyCondition = normalizeApplyCondition(
+      applyCondition,
+      String(applicabilityMode || "").trim().toLowerCase() === "targeted"
+        ? "product_specific"
+        : "none",
+    );
+    const normalizedTargetUsers = normalizeObjectIdArray(targetUsers);
+    const normalizedMinQuantity = Math.max(0, parseInt(minQuantity, 10) || 0);
+    const normalizedMinOrders = Math.max(0, parseInt(minOrders, 10) || 0);
+
+    if (normalizedApplyCondition === "user_specific" && normalizedTargetUsers.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Select at least one user for a user-specific coupon",
+      });
+    }
+    if (normalizedApplyCondition === "multi_buy" && normalizedMinQuantity < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimum quantity must be at least 1 for multi-buy coupons",
+      });
+    }
+    if (normalizedApplyCondition === "min_orders" && normalizedMinOrders < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimum orders must be at least 1",
+      });
+    }
+
+    const effectiveApplicabilityMode =
+      normalizedApplyCondition === "product_specific" ||
+      normalizedApplyCondition === "category_specific"
+        ? "targeted"
+        : applicabilityMode;
 
     const usageLimitResult = parseUsageLimit(usageLimit);
     if (usageLimitResult.error) {
@@ -327,7 +413,7 @@ const createCoupon = async (req, res) => {
     }
 
     const catalogTargeting = await resolveCouponCatalogTargeting({
-      applicabilityMode,
+      applicabilityMode: effectiveApplicabilityMode,
       targetCategoryTypes,
       targetCategories,
       targetProducts,
@@ -384,14 +470,22 @@ const createCoupon = async (req, res) => {
         maxDiscount === null || maxDiscount === "" || maxDiscount === undefined
           ? null
           : toNumber(maxDiscount, 0),
+      startDate: parsedStartDate,
       validUntil: parsedValidUntil,
       usageLimit: usageLimitResult.value,
       isActive: typeof isActive === "boolean" ? isActive : true,
       requiredProducts: normalizedRequiredProducts,
       applicabilityMode: catalogTargeting.applicabilityMode,
+      applyCondition: normalizedApplyCondition,
       targetCategoryTypes: catalogTargeting.targetCategoryTypes,
       targetCategories: catalogTargeting.targetCategories,
       targetProducts: catalogTargeting.targetProducts,
+      targetUsers:
+        normalizedApplyCondition === "user_specific" ? normalizedTargetUsers : [],
+      minQuantity:
+        normalizedApplyCondition === "multi_buy" ? normalizedMinQuantity : 0,
+      minOrders:
+        normalizedApplyCondition === "min_orders" ? normalizedMinOrders : 0,
       createdBy: req.user.id || req.user._id,
     });
 
@@ -399,6 +493,7 @@ const createCoupon = async (req, res) => {
       .populate("requiredProducts", "title")
       .populate("targetCategories", "name type")
       .populate("targetProducts", "title")
+      .populate("targetUsers", "name email phone")
       .lean();
 
     res.status(201).json({
@@ -438,6 +533,7 @@ const getCoupons = async (req, res) => {
       .populate("requiredProducts", "title vendor")
       .populate("targetCategories", "name type")
       .populate("targetProducts", "title vendor")
+      .populate("targetUsers", "name email phone")
       .sort({ createdAt: -1 });
 
     res.json({
@@ -512,15 +608,20 @@ const updateCoupon = async (req, res) => {
       discountValue,
       minPurchase,
       maxDiscount,
+      startDate,
       validUntil,
       usageLimit,
       isActive,
       vendorId,
       requiredProducts,
       applicabilityMode,
+      applyCondition,
       targetCategoryTypes,
       targetCategories,
       targetProducts,
+      targetUsers,
+      minQuantity,
+      minOrders,
     } = req.body;
 
     const updateData = {
@@ -581,15 +682,45 @@ const updateCoupon = async (req, res) => {
           : toNumber(maxDiscount, 0);
     }
 
+    if (startDate !== undefined) {
+      if (startDate === null || startDate === "") {
+        updateData.startDate = null;
+      } else {
+        const parsedStartDate = new Date(startDate);
+        if (Number.isNaN(parsedStartDate.getTime())) {
+          return res.status(400).json({
+            success: false,
+            message: "Valid start date is required",
+          });
+        }
+        updateData.startDate = parsedStartDate;
+      }
+    }
+
     if (validUntil !== undefined) {
-      const parsedValidUntil = new Date(validUntil);
-      if (Number.isNaN(parsedValidUntil.getTime())) {
+      const parsedValidUntil = parseEndOfDayDate(validUntil);
+      if (!parsedValidUntil) {
         return res.status(400).json({
           success: false,
           message: "Valid expiry date is required",
         });
       }
       updateData.validUntil = parsedValidUntil;
+    }
+
+    const effectiveStartDate =
+      updateData.startDate !== undefined
+        ? updateData.startDate
+        : permission.coupon.startDate;
+    const effectiveEndDate =
+      updateData.validUntil !== undefined
+        ? updateData.validUntil
+        : permission.coupon.validUntil;
+    if (effectiveStartDate && effectiveEndDate && effectiveStartDate > effectiveEndDate) {
+      return res.status(400).json({
+        success: false,
+        message: "End date must be on or after start date",
+      });
     }
 
     if (usageLimit !== undefined) {
@@ -608,16 +739,81 @@ const updateCoupon = async (req, res) => {
     }
 
     if (
+      applyCondition !== undefined ||
+      targetUsers !== undefined ||
+      minQuantity !== undefined ||
+      minOrders !== undefined
+    ) {
+      const nextApplyCondition = normalizeApplyCondition(
+        applyCondition !== undefined
+          ? applyCondition
+          : permission.coupon.applyCondition,
+        "none",
+      );
+      const nextTargetUsers = normalizeObjectIdArray(
+        targetUsers !== undefined ? targetUsers : permission.coupon.targetUsers,
+      );
+      const nextMinQuantity = Math.max(
+        0,
+        parseInt(
+          minQuantity !== undefined ? minQuantity : permission.coupon.minQuantity,
+          10,
+        ) || 0,
+      );
+      const nextMinOrders = Math.max(
+        0,
+        parseInt(
+          minOrders !== undefined ? minOrders : permission.coupon.minOrders,
+          10,
+        ) || 0,
+      );
+
+      if (nextApplyCondition === "user_specific" && nextTargetUsers.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Select at least one user for a user-specific coupon",
+        });
+      }
+      if (nextApplyCondition === "multi_buy" && nextMinQuantity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "Minimum quantity must be at least 1 for multi-buy coupons",
+        });
+      }
+      if (nextApplyCondition === "min_orders" && nextMinOrders < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "Minimum orders must be at least 1",
+        });
+      }
+
+      updateData.applyCondition = nextApplyCondition;
+      updateData.targetUsers =
+        nextApplyCondition === "user_specific" ? nextTargetUsers : [];
+      updateData.minQuantity =
+        nextApplyCondition === "multi_buy" ? nextMinQuantity : 0;
+      updateData.minOrders =
+        nextApplyCondition === "min_orders" ? nextMinOrders : 0;
+    }
+
+    if (
       applicabilityMode !== undefined ||
+      applyCondition !== undefined ||
       targetCategoryTypes !== undefined ||
       targetCategories !== undefined ||
       targetProducts !== undefined
     ) {
-      const catalogTargeting = await resolveCouponCatalogTargeting({
-        applicabilityMode:
-          applicabilityMode !== undefined
+      const nextApplyConditionForScope =
+        updateData.applyCondition || permission.coupon.applyCondition || "none";
+      const derivedScope =
+        nextApplyConditionForScope === "product_specific" ||
+        nextApplyConditionForScope === "category_specific"
+          ? "targeted"
+          : applicabilityMode !== undefined
             ? applicabilityMode
-            : updateData.applicabilityMode || permission.coupon.applicabilityMode,
+            : updateData.applicabilityMode || permission.coupon.applicabilityMode;
+      const catalogTargeting = await resolveCouponCatalogTargeting({
+        applicabilityMode: derivedScope,
         targetCategoryTypes:
           targetCategoryTypes !== undefined
             ? targetCategoryTypes
@@ -720,7 +916,8 @@ const updateCoupon = async (req, res) => {
       .populate("vendor", "storeName slug")
       .populate("requiredProducts", "title vendor")
       .populate("targetCategories", "name type")
-      .populate("targetProducts", "title vendor");
+      .populate("targetProducts", "title vendor")
+      .populate("targetUsers", "name email phone");
 
     res.json({
       success: true,
@@ -802,4 +999,56 @@ const uploadCouponImage = async (req, res) => {
   }
 };
 
-module.exports = { applyCoupon, createCoupon, getCoupons, updateCoupon, deleteCoupon, uploadCouponImage };
+const getPublicCoupons = async (_req, res) => {
+  try {
+    res.set(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, proxy-revalidate",
+    );
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    const now = new Date();
+    const coupons = await Coupon.find({
+      isActive: true,
+      image: { $exists: true, $ne: "" },
+      validUntil: { $gte: now },
+      $or: [
+        { startDate: null },
+        { startDate: { $exists: false } },
+        { startDate: { $lte: now } },
+      ],
+    })
+      .select("_id code image discountType discountValue applyCondition startDate validUntil usageLimit usedCount createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const availableCoupons = coupons.filter(
+      (c) =>
+        !Number.isFinite(c.usageLimit) ||
+        c.usageLimit === null ||
+        Number(c.usedCount || 0) < Number(c.usageLimit),
+    );
+
+    return res.json({
+      success: true,
+      coupons: availableCoupons,
+    });
+  } catch (error) {
+    console.error("Get public coupons error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching public coupons",
+    });
+  }
+};
+
+module.exports = {
+  applyCoupon,
+  createCoupon,
+  getCoupons,
+  getPublicCoupons,
+  updateCoupon,
+  deleteCoupon,
+  uploadCouponImage,
+};

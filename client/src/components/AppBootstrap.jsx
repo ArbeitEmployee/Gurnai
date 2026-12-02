@@ -135,8 +135,9 @@ export function AppBootstrap() {
   }, [settings?.website]);
 
   useEffect(() => {
-    // Initial fetch from backend if not already loaded
-    dispatch(loadPublicSettings());
+    // Always revalidate from backend on initial page load so admin changes
+    // appear immediately in both development and production.
+    dispatch(loadPublicSettings({ force: true }));
     dispatch(loadWishlist());
     applyBrandTheme();
     applyFavicon();

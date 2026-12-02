@@ -1,20 +1,23 @@
-﻿// routes/couponRoutes.js
+// routes/couponRoutes.js
 const express = require("express");
 const {
   createCoupon,
   getCoupons,
+  getPublicCoupons,
   applyCoupon,
   updateCoupon,
   deleteCoupon,
   uploadCouponImage,
 } = require("./controller");
 const auth = require("../../middlewares/auth.js");
+const { optionalAuth } = auth;
 const { upload, handleMulterError } = require("../../middlewares/upload.js");
 
 const router = express.Router();
 
-// Public route
-router.post("/apply", applyCoupon);
+// Public routes
+router.get("/public", getPublicCoupons);
+router.post("/apply", optionalAuth, applyCoupon);
 
 // Admin routes
 router.post(
