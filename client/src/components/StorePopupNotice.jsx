@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { FiX, FiCheck, FiArrowRight } from "react-icons/fi";
 import { useNavigate } from "@/lib/routing";
 
-const StorePopupNotice = () => {
+const StorePopupNotice = ({ onResolved }) => {
   const navigate = useNavigate();
   const [popup, setPopup] = useState(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -32,17 +32,23 @@ const StorePopupNotice = () => {
             // even if the admin left showOncePerSession turned off.
             const dismissedKey = `store_popup_dismissed_${data._id || "v1"}`;
             try {
-              if (sessionStorage.getItem(dismissedKey)) return;
+              if (sessionStorage.getItem(dismissedKey)) {
+                onResolved?.();
+                return;
+              }
             } catch (err) {
               /* storage may be unavailable */
             }
 
             setPopup(data);
             setIsOpen(true);
+            return;
           }
         }
+        onResolved?.();
       } catch (err) {
         console.warn("Popup notice error:", err?.message);
+        if (isMounted) onResolved?.();
       }
     };
 
@@ -63,6 +69,7 @@ const StorePopupNotice = () => {
         /* ignore */
       }
     }
+    onResolved?.();
   };
 
   const handleActionClick = () => {
@@ -88,14 +95,13 @@ const StorePopupNotice = () => {
     };
   }, [isOpen]);
 
-  if (!popup || !isOpen) return null;
-
   const bgImageUrl =
-    popup.image ||
+    popup?.image ||
     "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=800&q=80";
 
   return (
     <AnimatePresence>
+      {popup && isOpen ? (
       <div
         className="fixed inset-0 z-[125000] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-[4px] animate-in fade-in duration-300"
         onClick={handleClose}
@@ -218,6 +224,7 @@ const StorePopupNotice = () => {
           </div>
         </motion.div>
       </div>
+      ) : null}
     </AnimatePresence>
   );
 };

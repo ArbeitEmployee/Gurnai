@@ -10,8 +10,6 @@ import {
 import { useMemo } from "react";
 
 export function Link({ to, href, children, prefetch = true, onClick, replace = false, ...rest }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const target = to || href;
 
   if (!target) return <a onClick={onClick} {...rest}>{children}</a>;
@@ -27,13 +25,10 @@ export function Link({ to, href, children, prefetch = true, onClick, replace = f
       return;
     }
 
-    // Always scroll smoothly to top on navigation if needed, but do not prevent NextLink's default router behavior
-    const currentSearch = searchParams ? searchParams.toString() : "";
-    const currentFullPath = currentSearch ? `${pathname}?${currentSearch}` : (pathname || "/");
-
-    if (target === currentFullPath || (target === "/" && currentFullPath === "/")) {
-      e.preventDefault();
-      if (typeof window !== "undefined") {
+    if (typeof window !== "undefined") {
+      const currentFullPath = `${window.location.pathname || "/"}${window.location.search || ""}`;
+      if (target === currentFullPath || (target === "/" && currentFullPath === "/")) {
+        e.preventDefault();
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     }
@@ -116,8 +111,6 @@ export function NavLink({ to, href, className, style, children, prefetch = true,
 
 export function useNavigate() {
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
 
   return (to, options = {}) => {
     if (typeof to === "number") {
@@ -135,9 +128,10 @@ export function useNavigate() {
 
     if (!to) return;
 
-    // Build current full path including search query string
-    const currentSearch = searchParams ? searchParams.toString() : "";
-    const currentFullPath = currentSearch ? `${pathname}?${currentSearch}` : (pathname || "/");
+    const currentFullPath =
+      typeof window !== "undefined"
+        ? `${window.location.pathname || "/"}${window.location.search || ""}`
+        : "/";
 
     // If identical URL and not forcing a re-navigation, scroll to top
     const hasHash = typeof to === "string" && to.includes("#");

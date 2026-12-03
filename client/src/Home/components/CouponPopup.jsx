@@ -19,12 +19,31 @@ const getCouponImageUrl = (imagePath) => {
   return raw.startsWith("/") ? `${baseRoot}${raw}` : `${baseRoot}/${raw}`;
 };
 
-const CouponPopup = () => {
+const COUPON_DISMISSED_KEY = "coupon_popup_dismissed_v1";
+
+const CouponPopup = ({ enabled = true }) => {
   const [coupons, setCoupons] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
 
+  const dismissPopup = () => {
+    setIsOpen(false);
+    try {
+      sessionStorage.setItem(COUPON_DISMISSED_KEY, "true");
+    } catch {
+      /* ignore */
+    }
+  };
+
   useEffect(() => {
+    if (!enabled) return undefined;
+
+    try {
+      if (sessionStorage.getItem(COUPON_DISMISSED_KEY)) return undefined;
+    } catch {
+      /* ignore */
+    }
+
     let mounted = true;
     axios
       .get(`${baseUrl}/coupons/public`, { params: { _t: Date.now() } })
@@ -46,17 +65,17 @@ const CouponPopup = () => {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [enabled]);
 
   // Auto-close after 5 seconds
   useEffect(() => {
     if (!isOpen) return undefined;
     const timer = setTimeout(() => {
-      setIsOpen(false);
+      dismissPopup();
     }, POPUP_DURATION_MS);
 
     const onKeyDown = (event) => {
-      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Escape") dismissPopup();
     };
     window.addEventListener("keydown", onKeyDown);
 
@@ -100,7 +119,7 @@ const CouponPopup = () => {
 
   return (
     <div
-      onClick={() => setIsOpen(false)}
+      onClick={dismissPopup}
       className="fixed inset-0 z-[125000] flex items-center justify-center bg-black/65 backdrop-blur-[2px] p-4 animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
@@ -119,7 +138,7 @@ const CouponPopup = () => {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setIsOpen(false);
+            dismissPopup();
           }}
           aria-label="Close coupon popup"
           className="absolute top-2.5 right-2.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow hover:bg-white hover:text-black transition cursor-pointer"

@@ -109,11 +109,7 @@ const AuthModal = ({ isOpen, onClose, initialView = "login" }) => {
       await login(response.data.user, response.data.token);
       toast.success("Welcome back!");
       onClose();
-      if (typeof window !== "undefined") {
-        window.location.href = "/dashboard";
-      } else {
-        navigate("/dashboard");
-      }
+      navigate("/dashboard");
     } catch (error) {
       const errorMessage =
         error.response?.data?.error || "Invalid credentials. Please try again.";

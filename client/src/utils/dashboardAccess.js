@@ -47,11 +47,6 @@ export const hasAdminPermission = (user, key) => {
 const ADMIN_ALLOWED_TABS = new Set([
   "dashboard",
   "settings",
-  "pos",
-  "manage-office-sale",
-  "company-sale",
-  "reseller-sale",
-  "sale-exchange",
   "supplier-management",
   "home",
   "notifications",
@@ -60,7 +55,6 @@ const ADMIN_ALLOWED_TABS = new Set([
   "add-exchange-order",
   "manage-returns",
   "order-processing-report",
-  "order-source",
   "order-processing-note",
   "order-list",
   "shipping-zones",
@@ -130,9 +124,6 @@ const ADMIN_ALLOWED_TABS = new Set([
   "sms-api",
   "domain-setup",
   // Campaign / Offer
-  "campaign-list",
-  "campaign-image",
-  "campaign-slider",
   "combo-products",
   "free-delivery-products",
   // Admin
@@ -141,13 +132,6 @@ const ADMIN_ALLOWED_TABS = new Set([
   "admin-permission",
   // Investment
   "investments",
-  // Merchant / Reseller
-  "manage-merchant",
-  "add-merchant",
-  "manage-reseller",
-  "add-reseller",
-  "withdraw-request",
-  "payment-invoice",
   // Reports
   "profit-loss",
   "product-stock-profit",

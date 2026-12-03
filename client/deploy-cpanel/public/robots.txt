@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tazbazar.com/sitemap.xml

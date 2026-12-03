@@ -46,10 +46,11 @@ const isAllowedVercelOrigin = (origin) => {
 const allowedOrigins = new Set(
   [
     process.env.FRONTEND_URL,
-    "https://tazbazar.com",
-    "https://www.tazbazar.com",
-    "http://tazbazar.com",
-    "http://www.tazbazar.com",
+    "https://gurnai.com",
+    "https://www.gurnai.com",
+    "http://gurnai.com",
+    "http://www.gurnai.com",
+    "https://server.gurnai.com",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "http://localhost:5173",
@@ -65,7 +66,7 @@ const isAllowedSubdomain = (origin) => {
   if (!origin) return false;
   try {
     const parsed = new URL(origin);
-    return parsed.hostname === "tazbazar.com" || parsed.hostname.endsWith(".tazbazar.com");
+    return parsed.hostname === "gurnai.com" || parsed.hostname.endsWith(".gurnai.com");
   } catch (_error) {
     return false;
   }

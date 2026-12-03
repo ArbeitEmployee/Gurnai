@@ -83,6 +83,7 @@ const DeferredSection = ({
 const Home = () => {
   const { settings } = usePublicSettings();
   const [catalog, setCatalog] = useState(null);
+  const [storePopupDone, setStorePopupDone] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -171,8 +172,8 @@ const Home = () => {
 
   return (
     <div className="zz-page bg-[#f8faf7]">
-      <StorePopupNotice />
-      <CouponPopup />
+      <StorePopupNotice onResolved={() => setStorePopupDone(true)} />
+      <CouponPopup enabled={storePopupDone} />
       <Banner />
       {/* Popular Categories Section */}
       <PopularCategoriesSection />

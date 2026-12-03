@@ -79,11 +79,7 @@ const Login = () => {
 
       await login(response.data.user, response.data.token);
       toast.success("Login successful!");
-      if (typeof window !== "undefined") {
-        window.location.href = "/dashboard";
-      } else {
-        navigate("/dashboard", { replace: true });
-      }
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       const errorMessage =
         error.response?.data?.error || "Invalid login credentials. Please try again.";
