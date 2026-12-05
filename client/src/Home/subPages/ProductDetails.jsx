@@ -1824,7 +1824,9 @@ const ProductDetails = () => {
       }${recurringTotalCycles > 0 ? ` for ${recurringTotalCycles} cycles` : ""}`
     : "";
   const publicStockText =
-    showPublicStock && currentStock > 0 ? `${currentStock} in stock` : "";
+    showPublicStock && currentStock > 0
+      ? `${currentStock}${product?.unit ? ` ${product.unit}` : ""} in stock`
+      : "";
   const availabilityBadge = (() => {
     if (isTbaPrice) {
       return {

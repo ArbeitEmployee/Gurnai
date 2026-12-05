@@ -16,6 +16,7 @@ router.delete("/investors/:id", service.deleteInvestor);
 router.get("/investors/:id/history", service.getInvestorHistory);
 
 // Transactions & Profit distribution
+router.get("/transactions", service.getAllTransactions);
 router.post("/transactions", service.addTransaction);
 router.delete("/transactions/:id", service.deleteTransaction);
 router.post("/distribute-profit", service.distributeProfit);

@@ -1,4 +1,4 @@
-﻿const mongoose = require("mongoose");
+const mongoose = require("mongoose");
 const Order = require("../../../models/Order");
 const Purchase = require("../../../models/Purchase");
 const Product = require("../../../models/Product");
@@ -398,7 +398,7 @@ const getStockRows = async (scope) => {
 
   const rows = await Product.find(query)
     .populate("vendor", "storeName")
-    .select("title sku stock lowStockThreshold price salePrice priceType vendor isActive")
+    .select("title sku stock unit lowStockThreshold price salePrice priceType vendor isActive")
     .sort({ updatedAt: -1 })
     .lean();
 
@@ -407,7 +407,7 @@ const getStockRows = async (scope) => {
     title: row.title,
     sku: row.sku || "",
     vendorName: row?.vendor?.storeName || "Platform",
-    stock: Number(row.stock || 0),
+    stock: Number(row.stock || 0), unit: row.unit || "",
     lowStockThreshold: Number(row.lowStockThreshold || 0),
     priceType: String(row.priceType || "single").toLowerCase(),
     regularPrice: roundMoney(row.price),
@@ -780,7 +780,7 @@ const getColumnsForType = (type) => {
       { key: "title", label: "Product" },
       { key: "sku", label: "SKU" },
       { key: "vendorName", label: "Vendor" },
-      { key: "stock", label: "Stock", type: "number" },
+      { key: "stock", label: "Stock", type: "number" }, { key: "unit", label: "Unit" },
       { key: "lowStockThreshold", label: "Low Stock Alert", type: "number" },
       { key: "priceType", label: "Price Type" },
       { key: "regularPrice", label: "Price (Tk)", type: "currency" },

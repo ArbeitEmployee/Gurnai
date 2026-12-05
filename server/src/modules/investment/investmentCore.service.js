@@ -8,10 +8,34 @@ const roundMoney = (val) => {
   return Math.round((num + Number.EPSILON) * 100) / 100;
 };
 
+const parseBoundaryDate = (value, isEnd = false) => {
+  if (!value) return null;
+  const str = String(value).trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(str);
+  const d = isDateOnly
+    ? new Date(`${str}T${isEnd ? "23:59:59.999" : "00:00:00.000"}`)
+    : new Date(str);
+  if (Number.isNaN(d.getTime())) return null;
+  if (!isDateOnly && isEnd) {
+    d.setHours(23, 59, 59, 999);
+  }
+  return d;
+};
+
+const buildDateRangeQuery = (from, to) => {
+  const start = parseBoundaryDate(from, false);
+  const end = parseBoundaryDate(to, true);
+  if (!start && !end) return null;
+  const range = {};
+  if (start) range.$gte = start;
+  if (end) range.$lte = end;
+  return range;
+};
+
 // 1. Get Investors List with their summaries
 const getInvestors = async (req, res) => {
   try {
-    const { search, status } = req.query;
+    const { search, status, from, to } = req.query;
     const query = {};
 
     if (status && ["active", "inactive"].includes(status)) {
@@ -28,10 +52,16 @@ const getInvestors = async (req, res) => {
 
     const investors = await Investor.find(query).sort({ createdAt: -1 }).lean();
 
-    // Aggregate transactions per investor
+    // Aggregate transactions per investor (with optional date range)
     const investorIds = investors.map((i) => i._id);
+    const txMatch = { investor: { $in: investorIds } };
+    const dateRange = buildDateRangeQuery(from, to);
+    if (dateRange) {
+      txMatch.date = dateRange;
+    }
+
     const agg = await InvestmentTransaction.aggregate([
-      { $match: { investor: { $in: investorIds } } },
+      { $match: txMatch },
       {
         $group: {
           _id: "$investor",
@@ -245,14 +275,9 @@ const getInvestorHistory = async (req, res) => {
       query.type = type;
     }
 
-    if (from || to) {
-      query.date = {};
-      if (from) query.date.$gte = new Date(from);
-      if (to) {
-        const toEnd = new Date(to);
-        toEnd.setHours(23, 59, 59, 999);
-        query.date.$lte = toEnd;
-      }
+    const dateRange = buildDateRangeQuery(from, to);
+    if (dateRange) {
+      query.date = dateRange;
     }
 
     const transactions = await InvestmentTransaction.find(query)
@@ -420,7 +445,36 @@ const distributeProfit = async (req, res) => {
   }
 };
 
-// 8. Delete Transaction
+// 8. Get All Transactions across all investors (for ledger / export)
+const getAllTransactions = async (req, res) => {
+  try {
+    const { type, investorId, from, to } = req.query;
+    const query = {};
+    if (type) query.type = type;
+    if (investorId) query.investor = investorId;
+
+    const dateRange = buildDateRangeQuery(from, to);
+    if (dateRange) {
+      query.date = dateRange;
+    }
+
+    const transactions = await InvestmentTransaction.find(query)
+      .sort({ date: -1, createdAt: -1 })
+      .populate("investor", "name phone email status")
+      .populate("createdBy", "name email")
+      .lean();
+
+    return res.json({
+      success: true,
+      transactions,
+    });
+  } catch (err) {
+    console.error("getAllTransactions error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// 9. Delete Transaction
 const deleteTransaction = async (req, res) => {
   try {
     const { id } = req.params;
@@ -441,6 +495,7 @@ module.exports = {
   updateInvestor,
   deleteInvestor,
   getInvestorHistory,
+  getAllTransactions,
   addTransaction,
   distributeProfit,
   deleteTransaction,

@@ -2282,7 +2282,8 @@ const ProductGrid = () => {
                               </span>
                               {product.stock <= 5 && product.stock > 0 && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-[10px] font-bold text-amber-700">
-                                  Only {product.stock} left
+                                  Only {product.stock}
+                            {product.unit ? ` ${product.unit}` : ""} left
                                 </span>
                               )}
                             </div>

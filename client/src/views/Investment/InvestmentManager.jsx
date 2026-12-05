@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import axios from "axios";
 import { toast } from "react-hot-toast";
 import {
@@ -21,7 +21,14 @@ import {
   FiFileText,
   FiX,
   FiCheckCircle,
+  FiDownload,
+  FiChevronDown,
 } from "react-icons/fi";
+import {
+  exportOverallInvestment,
+  exportInvestorsTable,
+  exportInvestorStatement,
+} from "../../utils/investmentExport";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 
@@ -47,12 +54,211 @@ const formatDate = (dateStr) => {
   });
 };
 
+const getTodayIso = () => new Date().toISOString().split("T")[0];
+
+const resolveDateParams = (mode, from, to) => {
+  if (mode === "single" && from) {
+    return { from, to: from };
+  }
+  if (mode === "range") {
+    const params = {};
+    if (from) params.from = from;
+    if (to) params.to = to;
+    return params;
+  }
+  return {};
+};
+
+function DateFilterControl({ mode, from, to, onChange }) {
+  const today = getTodayIso();
+
+  const handleModeChange = (nextMode) => {
+    if (nextMode === "all") {
+      onChange({ mode: "all", from: "", to: "" });
+    } else if (nextMode === "single") {
+      const target = from || today;
+      onChange({ mode: "single", from: target, to: target });
+    } else {
+      const end = to || today;
+      const start = from || today;
+      onChange({ mode: "range", from: start, to: end });
+    }
+  };
+
+  return (
+    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
+      <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full sm:w-auto">
+        {[
+          { id: "all", label: "All Time" },
+          { id: "single", label: "Single Day" },
+          { id: "range", label: "Date Range" },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => handleModeChange(opt.id)}
+            className={`px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-semibold text-center transition cursor-pointer ${
+              mode === opt.id
+                ? "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs"
+                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "single" && (
+        <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full">
+          <div className="flex-1 min-w-0 sm:flex-none sm:w-[150px]">
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => {
+                const val = e.target.value;
+                onChange({ mode: "single", from: val, to: val });
+              }}
+              className="w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange({ mode: "single", from: today, to: today })}
+            className="shrink-0 px-2.5 py-1.5 text-xs font-semibold bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 rounded-xl transition cursor-pointer"
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange({ mode: "all", from: "", to: "" })}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+            title="Clear Date Filter"
+          >
+            <FiX size={14} />
+          </button>
+        </div>
+      )}
+
+      {mode === "range" && (
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] sm:flex sm:items-center gap-1.5 w-full sm:w-auto items-center">
+          <div className="min-w-0 sm:w-[140px]">
+            <input
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => onChange({ mode: "range", from: e.target.value, to })}
+              className="w-full px-2 sm:px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <span className="text-xs text-slate-400 shrink-0 px-0.5">to</span>
+          <div className="min-w-0 sm:w-[140px]">
+            <input
+              type="date"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => onChange({ mode: "range", from, to: e.target.value })}
+              className="w-full px-2 sm:px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange({ mode: "all", from: "", to: "" })}
+            className="shrink-0 p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+            title="Clear Date Filter"
+          >
+            <FiX size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExportMenu({
+  label = "Export",
+  onSelect,
+  loading = false,
+  compact = false,
+  align = "right",
+  variant = "outline",
+  fullWidthMobile = false,
+  className = "",
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const widthClass = fullWidthMobile ? "w-full justify-center sm:w-auto" : "";
+
+  const btnClass = compact
+    ? "p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
+    : variant === "primary"
+    ? `flex items-center gap-1.5 px-3 py-2 sm:px-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 rounded-xl text-xs sm:text-sm font-medium transition border border-slate-200 dark:border-slate-700 ${widthClass}`
+    : `flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition ${widthClass}`;
+
+  return (
+    <div
+      className={`relative ${fullWidthMobile ? "block sm:inline-block" : "inline-block"} text-left ${className}`}
+      ref={menuRef}
+    >
+      <button
+        type="button"
+        disabled={loading}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`${btnClass} ${loading ? "opacity-60 cursor-wait" : "cursor-pointer"}`}
+        title={label}
+      >
+        <FiDownload size={compact ? 15 : 14} className={loading ? "animate-pulse" : ""} />
+        {!compact && <span>{loading ? "Exporting..." : label}</span>}
+        {!compact && <FiChevronDown size={13} />}
+      </button>
+
+      {open && (
+        <div
+          className={`absolute ${
+            align === "left" ? "left-0" : "right-0"
+          } mt-1.5 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-40`}
+        >
+          {[
+            { id: "csv", text: "Export CSV (.csv)" },
+            { id: "excel", text: "Export Excel (.xlsx)" },
+            { id: "pdf", text: "Export PDF (.pdf)" },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onSelect(opt.id);
+              }}
+              className="w-full text-left px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-700 dark:hover:text-indigo-300 transition cursor-pointer"
+            >
+              {opt.text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function InvestmentManager() {
   const [investors, setInvestors] = useState([]);
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState({ mode: "all", from: "", to: "" });
 
   // Modals
   const [showAddInvestorModal, setShowAddInvestorModal] = useState(false);
@@ -64,6 +270,8 @@ export default function InvestmentManager() {
   const [investorHistory, setInvestorHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyFilterType, setHistoryFilterType] = useState("");
+  const [historyDateFilter, setHistoryDateFilter] = useState({ mode: "all", from: "", to: "" });
+  const [exportingKey, setExportingKey] = useState("");
 
   // Form states
   const [investorForm, setInvestorForm] = useState({
@@ -99,7 +307,9 @@ export default function InvestmentManager() {
   const fetchInvestors = useCallback(async () => {
     try {
       setLoading(true);
-      const params = {};
+      const params = {
+        ...resolveDateParams(dateFilter.mode, dateFilter.from, dateFilter.to),
+      };
       if (search) params.search = search;
       if (statusFilter) params.status = statusFilter;
 
@@ -118,18 +328,20 @@ export default function InvestmentManager() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, dateFilter]);
 
   useEffect(() => {
     fetchInvestors();
   }, [fetchInvestors]);
 
   // Fetch single investor history
-  const fetchInvestorHistory = useCallback(async (id, filterType = "") => {
+  const fetchInvestorHistory = useCallback(async (id, filterType = "", hDate = { mode: "all", from: "", to: "" }) => {
     if (!id) return;
     try {
       setHistoryLoading(true);
-      const params = {};
+      const params = {
+        ...resolveDateParams(hDate.mode, hDate.from, hDate.to),
+      };
       if (filterType) params.type = filterType;
 
       const res = await axios.get(`${baseUrl}/investment/investors/${id}/history`, {
@@ -150,11 +362,11 @@ export default function InvestmentManager() {
 
   useEffect(() => {
     if (selectedInvestorId) {
-      fetchInvestorHistory(selectedInvestorId, historyFilterType);
+      fetchInvestorHistory(selectedInvestorId, historyFilterType, historyDateFilter);
     } else {
       setInvestorHistory(null);
     }
-  }, [selectedInvestorId, historyFilterType, fetchInvestorHistory]);
+  }, [selectedInvestorId, historyFilterType, historyDateFilter, fetchInvestorHistory]);
 
   // Handle Add Investor
   const handleCreateInvestor = async (e) => {
@@ -332,49 +544,150 @@ export default function InvestmentManager() {
     }
   };
 
+  // Export Handlers
+  const handleExportOverall = async (format) => {
+    try {
+      setExportingKey("overall");
+      const dateParams = resolveDateParams(dateFilter.mode, dateFilter.from, dateFilter.to);
+      let allTransactions = [];
+      try {
+        const res = await axios.get(`${baseUrl}/investment/transactions`, {
+          headers: getAuthHeaders(),
+          params: dateParams,
+        });
+        if (res.data?.success) {
+          allTransactions = res.data.transactions || [];
+        }
+      } catch (txErr) {
+        console.warn("Could not fetch all transactions for overall export:", txErr);
+      }
+
+      exportOverallInvestment({
+        format,
+        overview: overview || {},
+        investors,
+        transactions: allTransactions,
+        filters: { search, status: statusFilter, ...dateParams },
+      });
+      toast.success(`Overall report exported (${format.toUpperCase()})`);
+    } catch (err) {
+      console.error("handleExportOverall error:", err);
+      toast.error("Failed to export overall report");
+    } finally {
+      setExportingKey("");
+    }
+  };
+
+  const handleExportInvestorsList = (format) => {
+    try {
+      if (!investors.length) {
+        toast.error("No investors to export");
+        return;
+      }
+      const dateParams = resolveDateParams(dateFilter.mode, dateFilter.from, dateFilter.to);
+      exportInvestorsTable({
+        format,
+        investors,
+        filters: { search, status: statusFilter, ...dateParams },
+      });
+      toast.success(`Investors list exported (${format.toUpperCase()})`);
+    } catch (err) {
+      console.error("handleExportInvestorsList error:", err);
+      toast.error("Failed to export investors list");
+    }
+  };
+
+  const handleExportInvestorStatement = async (format, investorId, preloaded = null) => {
+    try {
+      const key = `investor-${investorId}`;
+      setExportingKey(key);
+      let investorData = preloaded?.investor;
+      let txData = preloaded?.transactions;
+      const appliedFilter = preloaded ? historyFilterType : "";
+      const activeDate = preloaded
+        ? resolveDateParams(historyDateFilter.mode, historyDateFilter.from, historyDateFilter.to)
+        : resolveDateParams(dateFilter.mode, dateFilter.from, dateFilter.to);
+
+      if (!investorData) {
+        const res = await axios.get(`${baseUrl}/investment/investors/${investorId}/history`, {
+          headers: getAuthHeaders(),
+          params: activeDate,
+        });
+        if (!res.data?.success) {
+          toast.error("Failed to load investor details for export");
+          return;
+        }
+        investorData = res.data.investor;
+        txData = res.data.transactions || [];
+      }
+
+      exportInvestorStatement({
+        format,
+        investor: investorData,
+        transactions: txData || [],
+        filterType: appliedFilter,
+        from: activeDate.from || "",
+        to: activeDate.to || "",
+      });
+      toast.success(`${investorData.name}'s statement exported (${format.toUpperCase()})`);
+    } catch (err) {
+      console.error("handleExportInvestorStatement error:", err);
+      toast.error("Failed to export investor statement");
+    } finally {
+      setExportingKey("");
+    }
+  };
+
   return (
-    <div className="space-y-6 p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="space-y-4 sm:space-y-6 p-3 sm:p-4 md:p-6 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <FiTrendingUp className="text-indigo-600 dark:text-indigo-400" />
             Investment Management
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             Track capital investments, record periodic profit distribution, and manage investor withdrawals.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 w-full md:w-auto">
           <button
             type="button"
             onClick={() => setShowAddInvestorModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition shadow-sm"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs sm:text-sm font-medium transition shadow-sm w-full sm:w-auto cursor-pointer"
           >
-            <FiPlus size={16} />
+            <FiPlus size={15} />
             Add Investor
           </button>
           <button
             type="button"
             onClick={() => setShowDistributeProfitModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium transition shadow-sm"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-medium transition shadow-sm w-full sm:w-auto cursor-pointer"
           >
-            <FiPieChart size={16} />
+            <FiPieChart size={15} />
             Distribute Profit
           </button>
           <button
             type="button"
             onClick={() => setShowTransactionModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-sm font-medium transition shadow-sm"
+            className="flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs sm:text-sm font-medium transition shadow-sm w-full sm:w-auto cursor-pointer"
           >
-            <FiCreditCard size={16} />
+            <FiCreditCard size={15} />
             Add Transaction
           </button>
+          <ExportMenu
+            label="Export Overall"
+            variant="primary"
+            fullWidthMobile
+            loading={exportingKey === "overall"}
+            onSelect={handleExportOverall}
+          />
         </div>
       </div>
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Total Capital */}
         <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
           <div className="flex items-center justify-between">
@@ -481,7 +794,7 @@ export default function InvestmentManager() {
               </div>
 
               {/* Action buttons inside history view */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 w-full md:w-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -492,7 +805,7 @@ export default function InvestmentManager() {
                     }));
                     setShowTransactionModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-3.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer w-full sm:w-auto"
                 >
                   <FiArrowDownLeft size={15} className="stroke-[2.5]" />
                   <span>Record Withdrawal</span>
@@ -507,11 +820,20 @@ export default function InvestmentManager() {
                     }));
                     setShowTransactionModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer w-full sm:w-auto"
                 >
                   <FiPlus size={15} className="stroke-[2.5]" />
                   <span>Add Capital</span>
                 </button>
+                <ExportMenu
+                  label="Export Statement"
+                  fullWidthMobile
+                  className="col-span-2 sm:col-span-1"
+                  loading={exportingKey === `investor-${selectedInvestorId}`}
+                  onSelect={(format) =>
+                    handleExportInvestorStatement(format, selectedInvestorId, investorHistory)
+                  }
+                />
               </div>
             </div>
 
@@ -552,11 +874,17 @@ export default function InvestmentManager() {
             </div>
 
             {/* Filter transactions */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
               <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 Transaction History
               </h3>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <DateFilterControl
+                  mode={historyDateFilter.mode}
+                  from={historyDateFilter.from}
+                  to={historyDateFilter.to}
+                  onChange={setHistoryDateFilter}
+                />
                 <select
                   value={historyFilterType}
                   onChange={(e) => setHistoryFilterType(e.target.value)}
@@ -675,40 +1003,61 @@ export default function InvestmentManager() {
           /* Investors List View */
           <div>
             {/* Filter toolbar */}
-            <div className="p-4 md:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="relative flex-1 max-w-md">
-                <FiSearch
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                  size={16}
-                />
-                <input
-                  type="text"
-                  placeholder="Search investor by name, phone or email..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
+            <div className="p-3.5 sm:p-4 md:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+                <div className="relative flex-1 sm:max-w-md">
+                  <FiSearch
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                    size={16}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Search name, phone or email..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="flex-1 sm:flex-none px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">All Status</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={fetchInvestors}
+                    className="shrink-0 p-2 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    title="Refresh"
+                  >
+                    <FiRefreshCw size={16} />
+                  </button>
+
+                  <ExportMenu
+                    label="Export Table"
+                    className="shrink-0"
+                    onSelect={handleExportInvestorsList}
+                  />
+                </div>
               </div>
 
-              <div className="flex items-center gap-3">
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">All Status</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={fetchInvestors}
-                  className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
-                  title="Refresh"
-                >
-                  <FiRefreshCw size={16} />
-                </button>
+              <div className="flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                  <FiCalendar size={14} />
+                  <span>Date Filter:</span>
+                </div>
+                <DateFilterControl
+                  mode={dateFilter.mode}
+                  from={dateFilter.from}
+                  to={dateFilter.to}
+                  onChange={setDateFilter}
+                />
               </div>
             </div>
 
@@ -786,6 +1135,14 @@ export default function InvestmentManager() {
                             >
                               <FiEye size={16} />
                             </button>
+                            <ExportMenu
+                              label="Export Investor Statement"
+                              compact
+                              loading={exportingKey === `investor-${inv._id}`}
+                              onSelect={(format) =>
+                                handleExportInvestorStatement(format, inv._id)
+                              }
+                            />
                             <button
                               type="button"
                               onClick={() => {

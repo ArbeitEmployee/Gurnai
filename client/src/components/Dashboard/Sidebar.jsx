@@ -35,6 +35,7 @@ const ADMIN_MENU_ITEMS = [
     title: "Setting and Configuration",
     icon: FiSettings,
     items: [
+      { name: "SEO & Analytics", tab: "module-seo-analytics" },
       { name: "Marketing", tab: "marketing" },
       { name: "Courier API", tab: "courier-settings" },
       { name: "Delivery Charge", tab: "shipping-zones" },

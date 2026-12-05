@@ -305,7 +305,14 @@ const ModuleInventoryCenter = () => {
                     <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-gray-500">
                       Stock
                     </p>
-                    <p className="mt-1 text-2xl font-black text-black">{stock}</p>
+                    <p className="mt-1 text-2xl font-black text-black">
+                      {stock}
+                      {product?.unit ? (
+                        <span className="ml-1 text-sm font-semibold text-gray-500">
+                          {product.unit}
+                        </span>
+                      ) : null}
+                    </p>
                     <p className="mt-1 text-xs text-gray-500">Alert at {threshold}</p>
                   </div>
 

@@ -67,8 +67,10 @@ function ProductModify({ initialMode = "list" }) {
   const [currentVideos, setCurrentVideos] = useState([]);
   const [youtubeVideoUrls, setYoutubeVideoUrls] = useState([""]);
   const [currentMainImage, setCurrentMainImage] = useState("");
+  const [rawMainImage, setRawMainImage] = useState("");
   const [currentMainImageId, setCurrentMainImageId] = useState(null);
   const [currentGalleryImages, setCurrentGalleryImages] = useState([]);
+  const [rawGalleryImages, setRawGalleryImages] = useState([]);
   const [currentGalleryImageIds, setCurrentGalleryImageIds] = useState([]);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -86,6 +88,7 @@ function ProductModify({ initialMode = "list" }) {
     marketplaceType: "simple",
     sku: "",
     stock: "",
+    unit: "",
     lowStockThreshold: "5",
     allowBackorder: false,
     deliveryMinDays: "2",
@@ -719,13 +722,19 @@ function ProductModify({ initialMode = "list" }) {
       return imagePath;
     }
 
+    const assetOrigin = baseUrl ? baseUrl.replace(/\/api\/?$/, "") : "";
+
+    if (imagePath.startsWith("/uploads/")) {
+      return assetOrigin ? `${assetOrigin}${imagePath}` : imagePath;
+    }
+
     if (imagePath.startsWith("/")) {
       return baseUrl ? `${baseUrl}${imagePath}` : imagePath;
     }
 
     if (imagePath && !imagePath.startsWith("/")) {
-      return baseUrl
-        ? `${baseUrl}/uploads/products/${imagePath}`
+      return assetOrigin
+        ? `${assetOrigin}/uploads/products/${imagePath}`
         : `/uploads/products/${imagePath}`;
     }
 
@@ -1013,8 +1022,10 @@ function ProductModify({ initialMode = "list" }) {
     setCurrentVideos([]);
     setYoutubeVideoUrls([""]);
     setCurrentMainImage("");
+    setRawMainImage("");
     setCurrentMainImageId(null);
     setCurrentGalleryImages([]);
+    setRawGalleryImages([]);
     setCurrentGalleryImageIds([]);
     setErrors({});
     setCustomColorValue("#2563eb");
@@ -1068,6 +1079,7 @@ function ProductModify({ initialMode = "list" }) {
           productData.stock !== undefined && productData.stock !== null
             ? String(productData.stock)
             : "",
+        unit: productData.unit || "",
         lowStockThreshold:
           productData.lowStockThreshold !== undefined &&
           productData.lowStockThreshold !== null
@@ -1142,19 +1154,24 @@ function ProductModify({ initialMode = "list" }) {
       );
 
       if (productData.images && productData.images.length > 0) {
-        const imagesWithUrls = productData.images.map(
+        const rawList = productData.images;
+        const imagesWithUrls = rawList.map(
           (img) => getFullImageUrl(img) || img,
         );
         const imageIds = productData.imageIds || [];
 
         setCurrentMainImage(imagesWithUrls[0] || "");
+        setRawMainImage(rawList[0] || "");
         setCurrentMainImageId(imageIds[0] || null);
         setCurrentGalleryImages(imagesWithUrls.slice(1, 5));
+        setRawGalleryImages(rawList.slice(1, 5));
         setCurrentGalleryImageIds(imageIds.slice(1, 5));
       } else {
         setCurrentMainImage("");
+        setRawMainImage("");
         setCurrentMainImageId(null);
         setCurrentGalleryImages([]);
+        setRawGalleryImages([]);
         setCurrentGalleryImageIds([]);
       }
       setMainImageFile(null);
@@ -1896,6 +1913,7 @@ function ProductModify({ initialMode = "list" }) {
       formData.append("marketplaceType", form.marketplaceType);
       formData.append("sku", form.sku.trim());
       formData.append("stock", normalizedStock);
+      formData.append("unit", (form.unit || "").trim());
       formData.append("lowStockThreshold", form.lowStockThreshold || "5");
       formData.append(
         "allowBackorder",
@@ -1959,12 +1977,20 @@ function ProductModify({ initialMode = "list" }) {
         formData.append("groupedProducts", "[]");
       }
 
+      const isObjectId = (val) => /^[a-f\d]{24}$/i.test(String(val || "").trim());
       const existingImages = [];
       if (!mainImagePreview && currentMainImage) {
-        existingImages.push(currentMainImageId || currentMainImage);
+        existingImages.push(
+          isObjectId(currentMainImageId)
+            ? currentMainImageId
+            : rawMainImage || currentMainImage,
+        );
       }
       currentGalleryImages.forEach((img, idx) => {
-        existingImages.push(currentGalleryImageIds[idx] || img);
+        const gId = currentGalleryImageIds[idx];
+        existingImages.push(
+          isObjectId(gId) ? gId : rawGalleryImages[idx] || img,
+        );
       });
       formData.append("existingImages", JSON.stringify(existingImages));
       formData.append("existingVideos", JSON.stringify(currentVideos));
@@ -2329,7 +2355,7 @@ function ProductModify({ initialMode = "list" }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3 md:gap-4">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
                       <div>
                         <label className="flex items-center text-sm font-medium text-gray-700 mb-2">
                           Stock Qty
@@ -2342,6 +2368,19 @@ function ProductModify({ initialMode = "list" }) {
                           placeholder="0"
                           min="0"
                           disabled={form.priceType === "tba"}
+                          className="w-full px-3 md:px-4 py-2 md:py-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:border-gray-500 transition-all text-sm md:text-base"
+                        />
+                      </div>
+                      <div>
+                        <label className="flex items-center text-sm font-medium text-gray-700 mb-2">
+                          Unit
+                        </label>
+                        <input
+                          type="text"
+                          name="unit"
+                          value={form.unit}
+                          onChange={handleChange}
+                          placeholder="e.g. pcs, kg, box"
                           className="w-full px-3 md:px-4 py-2 md:py-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-1 focus:border-gray-500 transition-all text-sm md:text-base"
                         />
                       </div>
@@ -3717,6 +3756,10 @@ function ProductModify({ initialMode = "list" }) {
                                 Product Price
                               </span>
                               {renderBaseProductPriceBadge(basePricing)}
+                              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                Stock: {Number(product.stock || 0)}
+                                {product.unit ? ` ${product.unit}` : ""}
+                              </span>
                             </div>
 
                             {variantPricingGroups.length ? (

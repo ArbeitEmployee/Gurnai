@@ -15,6 +15,7 @@ export const createProductSnapshot = (product) => {
     priceType: normalizeEmbeddedValue(product.priceType, "single"),
     brand: normalizeEmbeddedValue(product.brand),
     stock: Number(product.stock || 0),
+    unit: String(product.unit || "").trim(),
     colors: Array.isArray(product.colors) ? product.colors.filter(Boolean) : [],
     marketplaceType: normalizeEmbeddedValue(product.marketplaceType, "simple"),
     variantDefinitions: Array.isArray(product.variantDefinitions)

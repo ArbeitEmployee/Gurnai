@@ -66,6 +66,7 @@ const ProductCreate = () => {
     salePrice: "",
     sku: "",
     stock: "0",
+    unit: "",
     lowStockThreshold: "5",
     allowBackorder: false,
     category: "",
@@ -541,6 +542,7 @@ const ProductCreate = () => {
       if (form.salePrice) formData.append("salePrice", form.salePrice);
       formData.append("sku", form.sku.trim());
       formData.append("stock", form.stock || "0");
+      formData.append("unit", (form.unit || "").trim());
       formData.append("lowStockThreshold", form.lowStockThreshold || "5");
       formData.append("allowBackorder", String(Boolean(form.allowBackorder)));
       formData.append("category", form.category);
@@ -617,6 +619,7 @@ const ProductCreate = () => {
           salePrice: "",
           sku: "",
           stock: "0",
+          unit: "",
           lowStockThreshold: "5",
           allowBackorder: false,
           category: "",
@@ -833,6 +836,20 @@ const ProductCreate = () => {
                       value={form.stock}
                       onChange={handleChange}
                       placeholder="50"
+                      className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                      Stock Unit
+                    </label>
+                    <input
+                      type="text"
+                      name="unit"
+                      value={form.unit}
+                      onChange={handleChange}
+                      placeholder="e.g. pcs, kg, box, litre"
                       className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-100"
                     />
                   </div>

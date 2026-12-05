@@ -27,7 +27,10 @@ import {
   FiMail,
   FiGlobe,
   FiTag,
+  FiDownload,
+  FiX,
 } from "react-icons/fi";
+import { exportOrdersList } from "../utils/orderExport";
 import OrderShippingLabelModal from "../components/Dashboard/OrderShippingLabelModal";
 import {
   FaBox,
@@ -108,6 +111,10 @@ const AdminOrderList = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState({ mode: "all", from: "", to: "" });
+  const [exportingOrders, setExportingOrders] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const exportMenuRef = useRef(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
@@ -477,11 +484,38 @@ const AdminOrderList = () => {
     (hasCourierAssignment(selectedOrder || {}) ||
       canSelectedOrderCreateCourier);
 
+  const getTodayIso = () => new Date().toISOString().split("T")[0];
+
+  const resolveOrderDateParams = (df = dateFilter) => {
+    if (df.mode === "single" && df.from) {
+      return { from: df.from, to: df.from };
+    }
+    if (df.mode === "range") {
+      const p = {};
+      if (df.from) p.from = df.from;
+      if (df.to) p.to = df.to;
+      return p;
+    }
+    return {};
+  };
+
+  useEffect(() => {
+    if (!showExportMenu) return undefined;
+    const handleOutside = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setShowExportMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showExportMenu]);
+
   // Fetch orders
   const fetchOrders = async (page = 1) => {
     try {
       setLoading(true);
       const token = localStorage.getItem("token");
+      const dateParams = resolveOrderDateParams(dateFilter);
       const response = await axios.get(`${baseUrl}/orders/admin/all`, {
         headers: { Authorization: `Bearer ${token}` },
         params: {
@@ -489,6 +523,7 @@ const AdminOrderList = () => {
           limit: 20,
           status: statusFilter,
           search: searchTerm,
+          ...dateParams,
           _t: Date.now(),
         },
       });
@@ -507,23 +542,74 @@ const AdminOrderList = () => {
     }
   };
 
+  const handleExportOrders = async (format) => {
+    try {
+      setExportingOrders(true);
+      setShowExportMenu(false);
+      const token = localStorage.getItem("token");
+      const dateParams = resolveOrderDateParams(dateFilter);
+      const response = await axios.get(`${baseUrl}/orders/admin/all`, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: {
+          page: 1,
+          limit: 10000,
+          status: statusFilter,
+          search: searchTerm,
+          ...dateParams,
+          _t: Date.now(),
+        },
+      });
+
+      if (!response.data?.success) {
+        toast.error("Failed to fetch orders for export");
+        return;
+      }
+
+      const list = response.data.orders || [];
+      if (!list.length) {
+        toast.error("No orders found for the selected filters");
+        return;
+      }
+
+      exportOrdersList({
+        format,
+        orders: list,
+        filters: {
+          status: statusFilter,
+          search: searchTerm,
+          ...dateParams,
+        },
+      });
+      toast.success(`Exported ${list.length} order(s) as ${format.toUpperCase()}`);
+    } catch (error) {
+      console.error("handleExportOrders error:", error);
+      toast.error("Failed to export orders");
+    } finally {
+      setExportingOrders(false);
+    }
+  };
+
   // Search with debounce. Skip the mount run because the "Initial fetch"
   // effect below already loads the first page; running both used to fire two
   // identical /orders/admin/all requests on every visit.
-  const previousFilters = useRef({ searchTerm, statusFilter });
+  const previousFilters = useRef({ searchTerm, statusFilter, dateFilter });
   useEffect(() => {
     const previous = previousFilters.current;
-    if (previous.searchTerm === searchTerm && previous.statusFilter === statusFilter) {
+    if (
+      previous.searchTerm === searchTerm &&
+      previous.statusFilter === statusFilter &&
+      previous.dateFilter === dateFilter
+    ) {
       return undefined;
     }
-    previousFilters.current = { searchTerm, statusFilter };
+    previousFilters.current = { searchTerm, statusFilter, dateFilter };
 
     const timer = setTimeout(() => {
       fetchOrders(1);
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [searchTerm, statusFilter]);
+  }, [searchTerm, statusFilter, dateFilter]);
 
   // Initial fetch
   useEffect(() => {
@@ -2218,11 +2304,11 @@ const AdminOrderList = () => {
             />
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
             {/* Status Filter */}
-            <div className="flex items-center gap-2">
-              <FiFilter className="text-gray-500 text-sm sm:text-base" />
-              <div className="min-w-[220px] flex-1 sm:flex-none">
+            <div className="flex items-center gap-2 min-w-0 w-full lg:w-auto">
+              <FiFilter className="text-gray-500 text-sm sm:text-base shrink-0" />
+              <div className="min-w-0 flex-1 lg:w-[230px] lg:flex-none">
                 <SearchableSelect
                   value={statusFilter}
                   onChange={setStatusFilter}
@@ -2236,8 +2322,8 @@ const AdminOrderList = () => {
               </div>
             </div>
 
-            {/* Incomplete Orders Shortcut & Stats */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            {/* Incomplete Orders Shortcut, Export & Stats */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -2247,15 +2333,161 @@ const AdminOrderList = () => {
                     }),
                   );
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-amber-800 transition hover:bg-amber-100 hover:border-amber-400"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 sm:px-3.5 sm:py-1.5 text-xs sm:text-sm font-semibold text-amber-800 transition hover:bg-amber-100 hover:border-amber-400 w-full sm:w-auto cursor-pointer"
               >
-                <span>⚠️ Incomplete Orders (অসম্পূর্ণ অর্ডার)</span>
+                <span className="truncate">⚠️ Incomplete Orders</span>
               </button>
+
+              <div className="relative w-full sm:w-auto" ref={exportMenuRef}>
+                <button
+                  type="button"
+                  disabled={exportingOrders}
+                  onClick={() => setShowExportMenu((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-slate-900 text-white px-3.5 py-2 sm:py-1.5 text-xs sm:text-sm font-semibold transition hover:bg-slate-800 w-full sm:w-auto disabled:opacity-60 cursor-pointer"
+                >
+                  <FiDownload size={14} className={exportingOrders ? "animate-pulse" : ""} />
+                  <span>{exportingOrders ? "Exporting..." : "Export"}</span>
+                  <FiChevronDown size={13} />
+                </button>
+                {showExportMenu && (
+                  <div className="absolute right-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-lg py-1 z-40">
+                    {[
+                      { id: "csv", text: "Export CSV (.csv)" },
+                      { id: "excel", text: "Export Excel (.xlsx)" },
+                      { id: "pdf", text: "Export PDF (.pdf)" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleExportOrders(opt.id)}
+                        className="w-full text-left px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                      >
+                        {opt.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="hidden sm:flex items-center gap-4 text-sm">
                 <div className="px-3 py-1.5 bg-gray-100 rounded-lg">
                   Total: {pagination.totalOrders}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Date Filter (All Time / Single Day / Date Range) */}
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-2 pt-2 border-t border-gray-100">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500 shrink-0">
+              <FiCalendar size={14} />
+              <span>Date Filter:</span>
+            </div>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full md:w-auto min-w-0">
+              <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-gray-100 p-1 rounded-xl w-full sm:w-auto">
+                {[
+                  { id: "all", label: "All Time" },
+                  { id: "single", label: "Single Day" },
+                  { id: "range", label: "Date Range" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayIso();
+                      if (opt.id === "all") {
+                        setDateFilter({ mode: "all", from: "", to: "" });
+                      } else if (opt.id === "single") {
+                        const target = dateFilter.from || today;
+                        setDateFilter({ mode: "single", from: target, to: target });
+                      } else {
+                        setDateFilter({
+                          mode: "range",
+                          from: dateFilter.from || today,
+                          to: dateFilter.to || today,
+                        });
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-xs font-semibold text-center transition cursor-pointer ${
+                      dateFilter.mode === opt.id
+                        ? "bg-white text-black shadow-xs"
+                        : "text-gray-600 hover:text-black"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {dateFilter.mode === "single" && (
+                <div className="flex items-center gap-1.5 w-full sm:w-auto max-w-full">
+                  <div className="flex-1 min-w-0 sm:flex-none sm:w-[150px]">
+                    <input
+                      type="date"
+                      value={dateFilter.from}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDateFilter({ mode: "single", from: val, to: val });
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-gray-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayIso();
+                      setDateFilter({ mode: "single", from: today, to: today });
+                    }}
+                    className="shrink-0 px-2.5 py-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl transition cursor-pointer"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter({ mode: "all", from: "", to: "" })}
+                    className="shrink-0 p-1.5 text-gray-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+                    title="Clear Date Filter"
+                  >
+                    <FiX size={14} />
+                  </button>
+                </div>
+              )}
+
+              {dateFilter.mode === "range" && (
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] sm:flex sm:items-center gap-1.5 w-full sm:w-auto items-center">
+                  <div className="min-w-0 sm:w-[140px]">
+                    <input
+                      type="date"
+                      value={dateFilter.from}
+                      max={dateFilter.to || undefined}
+                      onChange={(e) =>
+                        setDateFilter((prev) => ({ ...prev, from: e.target.value }))
+                      }
+                      className="w-full px-2 sm:px-2.5 py-1.5 border border-gray-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </div>
+                  <span className="text-xs text-gray-400 shrink-0 px-0.5">to</span>
+                  <div className="min-w-0 sm:w-[140px]">
+                    <input
+                      type="date"
+                      value={dateFilter.to}
+                      min={dateFilter.from || undefined}
+                      onChange={(e) =>
+                        setDateFilter((prev) => ({ ...prev, to: e.target.value }))
+                      }
+                      className="w-full px-2 sm:px-2.5 py-1.5 border border-gray-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter({ mode: "all", from: "", to: "" })}
+                    className="shrink-0 p-1.5 text-gray-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
+                    title="Clear Date Filter"
+                  >
+                    <FiX size={14} />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

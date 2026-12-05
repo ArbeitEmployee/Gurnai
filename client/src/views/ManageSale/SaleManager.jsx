@@ -333,7 +333,10 @@ const SaleManager = ({ saleType = "office" }) => {
                     )}
                     <div className="flex-1">
                       <p className="text-sm font-medium text-black">{product.title}</p>
-                      <p className="text-xs text-slate-500">{product.sku ? `SKU: ${product.sku} · ` : ""}Stock: {product.stock ?? "—"}</p>
+                      <p className="text-xs text-slate-500">
+                        {product.sku ? `SKU: ${product.sku} · ` : ""}Stock: {product.stock ?? "—"}
+                        {product.unit ? ` ${product.unit}` : ""}
+                      </p>
                     </div>
                     <span className="text-sm font-semibold text-emerald-600">৳{product.salePrice || product.price}</span>
                   </button>

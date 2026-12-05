@@ -84,7 +84,7 @@ const invalidatePublicProductCache = () => {
   clearResponseCacheByPrefix("/api/products/public");
 };
 const HOME_CATALOG_PRODUCT_SELECT =
-  "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors features dimensions vendor productType marketplaceType stock allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount createdAt";
+  "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors features dimensions vendor productType marketplaceType stock unit allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount createdAt";
 const HOME_CATALOG_TYPES = [
   "Popular",
   "Hot deals",
@@ -702,6 +702,7 @@ const buildMarketplacePayload = ({
         ? parsedSalePrice
         : null,
     stock: parsedStock,
+    unit: asString(readValue("unit", existing?.unit)).trim().slice(0, 40),
     lowStockThreshold: parsedLowStockThreshold,
     allowBackorder: asBoolean(
       readValue("allowBackorder", existing?.allowBackorder),
@@ -1061,6 +1062,7 @@ const createProduct = async (req, res) => {
       recurringTrialDays: marketplacePayload.recurringTrialDays,
       sku: marketplacePayload.sku,
       stock: marketplacePayload.stock,
+      unit: marketplacePayload.unit,
       lowStockThreshold: marketplacePayload.lowStockThreshold,
       allowBackorder: marketplacePayload.allowBackorder,
       showStockToPublic: marketplacePayload.showStockToPublic,
@@ -1236,7 +1238,7 @@ const getActiveProducts = async (req, res) => {
       .populate("category", "name")
       .populate("vendor", PUBLIC_VENDOR_POPULATE_FIELDS)
       .select(
-        "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors dimensions vendor productType marketplaceType stock allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount",
+        "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors dimensions vendor productType marketplaceType stock unit allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount",
       )
       .sort({ createdAt: -1 })
       .lean();
@@ -1337,7 +1339,7 @@ const getProductsByType = async (req, res) => {
       .populate("category", "name type")
       .populate("vendor", PUBLIC_VENDOR_POPULATE_FIELDS)
       .select(
-        "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors features dimensions vendor productType marketplaceType stock allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount",
+        "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand description colors features dimensions vendor productType marketplaceType stock unit allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount",
       )
       .sort({ createdAt: -1 })
       .lean();
@@ -1419,7 +1421,7 @@ const getProduct = async (req, res) => {
       .populate({
         path: "groupedProducts",
         select:
-          "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand marketplaceType stock isActive publicationStatus approvalStatus vendor variantDefinitions",
+          "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand marketplaceType stock unit isActive publicationStatus approvalStatus vendor variantDefinitions",
         populate: [
           { path: "category", select: "name" },
           { path: "vendor", select: PUBLIC_VENDOR_POPULATE_FIELDS },
@@ -1435,7 +1437,7 @@ const getProduct = async (req, res) => {
         .populate({
           path: "groupedProducts",
           select:
-            "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand marketplaceType stock isActive publicationStatus approvalStatus vendor variantDefinitions",
+            "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand marketplaceType stock unit isActive publicationStatus approvalStatus vendor variantDefinitions",
           populate: [
             { path: "category", select: "name" },
             { path: "vendor", select: PUBLIC_VENDOR_POPULATE_FIELDS },
@@ -1643,6 +1645,7 @@ const updateProduct = async (req, res) => {
       recurringTrialDays: marketplacePayload.recurringTrialDays,
       sku: marketplacePayload.sku,
       stock: marketplacePayload.stock,
+      unit: marketplacePayload.unit,
       lowStockThreshold: marketplacePayload.lowStockThreshold,
       allowBackorder: marketplacePayload.allowBackorder,
       showStockToPublic: marketplacePayload.showStockToPublic,
@@ -1684,8 +1687,36 @@ const updateProduct = async (req, res) => {
       }
     }
 
-    if (existingImages) {
-      updatePayload.images = existingImages;
+    if (Array.isArray(existingImages)) {
+      const resolvedExisting = [];
+      for (const entry of existingImages) {
+        if (typeof entry !== "string") {
+          if (entry) resolvedExisting.push(entry);
+          continue;
+        }
+        const trimmed = entry
+          .trim()
+          .replace(/^https?:\/\/[^/]+\/api(\/uploads\/)/i, "$1");
+        if (!trimmed) continue;
+        // If frontend sent a Cloudinary publicId instead of ObjectId/URL, resolve from ProductImage
+        if (
+          !trimmed.startsWith("http://") &&
+          !trimmed.startsWith("https://") &&
+          !trimmed.startsWith("/") &&
+          !trimmed.startsWith("data:") &&
+          !mongoose.Types.ObjectId.isValid(trimmed)
+        ) {
+          const matchedDoc = await ProductImage.findOne({ publicId: trimmed })
+            .select("_id data")
+            .lean();
+          if (matchedDoc?._id) {
+            resolvedExisting.push(matchedDoc._id);
+            continue;
+          }
+        }
+        resolvedExisting.push(trimmed);
+      }
+      updatePayload.images = resolvedExisting;
     }
 
     const imageFiles = getUploadedImageFiles(req.files);
@@ -2076,6 +2107,7 @@ const duplicateProduct = async (req, res) => {
       recurringTrialDays: sourceObj.recurringTrialDays || 0,
       sku: sourceObj.sku || "",
       stock: sourceObj.stock || 0,
+      unit: sourceObj.unit || "",
       lowStockThreshold: sourceObj.lowStockThreshold || 0,
       allowBackorder: sourceObj.allowBackorder === true,
       showStockToPublic: sourceObj.showStockToPublic === true,
@@ -2317,7 +2349,7 @@ const getSearchSuggestions = async (req, res) => {
 
 
 const RELATED_PRODUCTS_SELECT =
-  "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand productType marketplaceType stock allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount";
+  "title slug price salePrice priceType showStockToPublic images videos video youtubeVideoUrls youtubeVideoUrl category brand productType marketplaceType stock unit allowBackorder variations variantDefinitions deliveryMinDays deliveryMaxDays ratingAverage ratingCount";
 const RELATED_PRODUCTS_SCAN_LIMIT = 60;
 
 // GET /api/products/public/:id/related?limit=8

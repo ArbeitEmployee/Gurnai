@@ -3032,9 +3032,23 @@ const getOrder = async (req, res) => {
   }
 };
 // Get all orders (admin only)
+const parseBoundaryDate = (value, isEnd = false) => {
+  if (!value) return null;
+  const str = String(value).trim();
+  const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(str);
+  const d = isDateOnly
+    ? new Date(`${str}T${isEnd ? "23:59:59.999" : "00:00:00.000"}`)
+    : new Date(str);
+  if (Number.isNaN(d.getTime())) return null;
+  if (!isDateOnly && isEnd) {
+    d.setHours(23, 59, 59, 999);
+  }
+  return d;
+};
+
 const getAllOrders = async (req, res) => {
   try {
-    const { status, page = 1, limit = 20, search } = req.query;
+    const { status, page = 1, limit = 20, search, from, to } = req.query;
     const cancellationSettings = await getCancellationSettings();
     const trimmedSearch = String(search || "").trim();
 
@@ -3060,6 +3074,16 @@ const getAllOrders = async (req, res) => {
       } else {
         conditions.push({ orderStatus: status });
       }
+    }
+
+    // Filter by date range (createdAt)
+    const startDate = parseBoundaryDate(from, false);
+    const endDate = parseBoundaryDate(to, true);
+    if (startDate || endDate) {
+      const dateCond = {};
+      if (startDate) dateCond.$gte = startDate;
+      if (endDate) dateCond.$lte = endDate;
+      conditions.push({ createdAt: dateCond });
     }
 
     if (req.query.isScheduled === "true") {

@@ -314,7 +314,8 @@ const ProductAttributeManager = ({ initialMode = "attribute" }) => {
                   <p className="font-medium text-black line-clamp-1">{product.title || product.name}</p>
                   <p className="mt-1 text-xs text-slate-500">
                     {(product.variantDefinitions || []).length} definition(s) ·{" "}
-                    {Number(product.stock || 0)} in stock
+                    {Number(product.stock || 0)}
+                    {product.unit ? ` ${product.unit}` : ""} in stock
                   </p>
                 </button>
               ))
