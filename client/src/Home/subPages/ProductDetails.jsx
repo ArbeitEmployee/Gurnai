@@ -1856,7 +1856,7 @@ const ProductDetails = () => {
 
     if (!isInStock()) {
       return {
-        label: "Out of stock",
+        label: "Out of Stock",
         className: "bg-rose-50 text-rose-700",
       };
     }
@@ -1883,7 +1883,7 @@ const ProductDetails = () => {
       ? publicStockText
       : product?.allowBackorder
         ? "Backorders allowed"
-        : "Out of stock";
+        : "Out of Stock";
   const quantityStatusToneClass =
     currentStock > 0
       ? "bg-emerald-50 text-emerald-700"
@@ -2333,7 +2333,11 @@ const ProductDetails = () => {
           <div className="lg:col-span-5 space-y-4">
             {/* Stock & Rating Strip */}
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-full bg-[#eaf4e4] px-2.5 py-0.5 text-[11px] font-bold text-[#3a6328]">
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  availabilityBadge?.className || "bg-[#eaf4e4] text-[#3a6328]"
+                }`}
+              >
                 {availabilityBadge?.label || "In Stock"}
               </span>
               <div

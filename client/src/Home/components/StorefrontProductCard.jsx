@@ -6,6 +6,7 @@ import { useNavigate, Link } from "@/lib/routing";
 import { getFullImageUrl } from "../../utils/cloudinary";
 import {
   getPublicStockBadgeText,
+  isProductOutOfStock,
   isPublicStockVisible,
 } from "../../utils/publicProduct";
 import { selectPublicSettings } from "../../store/publicSettingsSlice";
@@ -209,6 +210,7 @@ const StorefrontProductCard = ({
   );
   const showStockBadge =
     Boolean(stockBadgeText) && isPublicStockVisible(product, settings);
+  const isOutOfStock = useMemo(() => isProductOutOfStock(product), [product]);
   const showCardCartButton =
     showCartButton && !hasVariantOptionPricing(product);
   const isCompared = compareItems.some(
@@ -392,6 +394,11 @@ const StorefrontProductCard = ({
       <div className="relative aspect-[4/3.6] w-full overflow-hidden bg-slate-100 p-0 flex items-center justify-center">
         {/* Badges on Top-Left */}
         <div className="absolute left-2.5 top-2.5 z-10 flex flex-col items-start gap-1">
+          {isOutOfStock ? (
+            <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+              Out of Stock
+            </span>
+          ) : null}
           {discountLabel ? (
             <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
               {discountLabel}

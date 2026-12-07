@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { useDispatch, useSelector } from "react-redux";
 import { configureGlobalToasts } from "@/utils/globalToast";
-import { PUBLIC_SETTINGS_UPDATE_SIGNAL_KEY } from "@/utils/publicSettings";
+import {
+  PUBLIC_SETTINGS_UPDATE_SIGNAL_KEY,
+  formatDocumentTitle,
+} from "@/utils/publicSettings";
 import { loadPublicSettings, selectPublicSettings } from "@/store/publicSettingsSlice";
 import { loadWishlist } from "@/store/wishlistSlice";
 
@@ -122,9 +126,83 @@ const applyFavicon = () => {
   }
 };
 
+const STATIC_ROUTE_TITLES = {
+  "/": "Home",
+  "/shop": "Shop",
+  "/about": "About Us",
+  "/cart": "Shopping Cart",
+  "/checkout": "Checkout",
+  "/compare": "Compare Products",
+  "/contact": "Contact Us",
+  "/faqs": "FAQs",
+  "/wishlist": "My Wishlist",
+  "/thank-you": "Order Confirmed",
+  "/track-order": "Track Order",
+  "/policy": "Store Policies",
+  "/dashboard": "Dashboard",
+  "/login": "Login",
+  "/register": "Create Account",
+  "/forgot-password": "Forgot Password",
+};
+
+const toTitleLabel = (slug = "") =>
+  String(slug || "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim();
+
+const resolvePageTitleFromPathname = (pathname = "/") => {
+  const cleanPath = String(pathname || "/").split("?")[0].replace(/\/+$/, "") || "/";
+  if (STATIC_ROUTE_TITLES[cleanPath]) {
+    return STATIC_ROUTE_TITLES[cleanPath];
+  }
+  if (cleanPath.startsWith("/policy/")) {
+    const policyType = cleanPath.slice("/policy/".length);
+    return toTitleLabel(policyType) || "Store Policy";
+  }
+  if (cleanPath.startsWith("/track-order/")) {
+    return "Track Order";
+  }
+  if (cleanPath.startsWith("/reset-password/")) {
+    return "Reset Password";
+  }
+  if (cleanPath.startsWith("/product/")) {
+    return "Product Details";
+  }
+  if (cleanPath.startsWith("/lp/")) {
+    return "Special Offer";
+  }
+  const lastSegment = cleanPath.split("/").filter(Boolean).pop() || "";
+  return toTitleLabel(lastSegment) || "Home";
+};
+
+const resolveCachedStoreName = () => {
+  if (typeof window === "undefined") return "";
+  try {
+    const raw = window.localStorage.getItem("publicStoreSettings");
+    if (!raw) return "";
+    const parsed = JSON.parse(raw);
+    return String(parsed?.settings?.website?.storeName || "").trim();
+  } catch {
+    return "";
+  }
+};
+
 export function AppBootstrap() {
   const dispatch = useDispatch();
+  const pathname = usePathname();
   const settings = useSelector(selectPublicSettings);
+
+  // Keep browser tab title synced to current route + store name
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const storeName =
+      String(settings?.website?.storeName || "").trim() ||
+      resolveCachedStoreName() ||
+      "Gurnai.com";
+    const pageTitle = resolvePageTitleFromPathname(pathname);
+    document.title = formatDocumentTitle(storeName, pageTitle);
+  }, [pathname, settings?.website?.storeName]);
 
   // Synchronize CSS custom properties whenever settings in Redux update
   useEffect(() => {

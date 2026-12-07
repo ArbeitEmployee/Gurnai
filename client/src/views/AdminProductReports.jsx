@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "react-hot-toast";
 import jsPDF from "jspdf";
@@ -142,6 +142,14 @@ const AdminProductReports = () => {
         Number(row.orderCount || 0),
         Number(row.grossRevenue || 0).toFixed(2),
       ]),
+      [
+        `TOTAL (${reports.length})`,
+        reports.reduce((sum, r) => sum + Number(r.quantitySold || 0), 0),
+        reports.reduce((sum, r) => sum + Number(r.orderCount || 0), 0),
+        reports
+          .reduce((sum, r) => sum + Number(r.grossRevenue || 0), 0)
+          .toFixed(2),
+      ],
     ];
 
     downloadCsvFile(`product-reports-${rangeLabel}.csv`, rows);
@@ -187,19 +195,49 @@ const AdminProductReports = () => {
       tableWidth: 300,
     });
 
-    autoTable(doc, {
-      startY: (doc.lastAutoTable?.finalY || 90) + 18,
-      head: [["Product", "Qty Sold", "Orders", "Revenue (Tk)"]],
-      body: reports.map((row) => [
+    const pdfRows = [
+      ...reports.map((row) => [
         row.title || "",
         Number(row.quantitySold || 0),
         Number(row.orderCount || 0),
         Number(row.grossRevenue || 0).toFixed(2),
       ]),
+      [
+        `TOTAL (${reports.length})`,
+        reports.reduce((sum, r) => sum + Number(r.quantitySold || 0), 0),
+        reports.reduce((sum, r) => sum + Number(r.orderCount || 0), 0),
+        reports
+          .reduce((sum, r) => sum + Number(r.grossRevenue || 0), 0)
+          .toFixed(2),
+      ],
+    ];
+    const totalRowIndex = pdfRows.length - 1;
+
+    autoTable(doc, {
+      startY: (doc.lastAutoTable?.finalY || 90) + 18,
+      head: [["Product", "Qty Sold", "Orders", "Revenue (Tk)"]],
+      body: pdfRows,
       theme: "striped",
-      styles: { fontSize: 9, cellPadding: 4 },
-      headStyles: { fillColor: [17, 24, 39] },
+      headStyles: { fillColor: [17, 24, 39], fontSize: 9, cellPadding: 6, valign: "middle" },
+      styles: { fontSize: 9, cellPadding: 6, valign: "middle", overflow: "linebreak" },
+      columnStyles: {
+        1: { halign: "right" },
+        2: { halign: "right" },
+        3: { halign: "right" },
+      },
       margin: { left: 40, right: 40 },
+      didParseCell: (data) => {
+        if (data.section === "head" && [1, 2, 3].includes(data.column.index)) {
+          data.cell.styles.halign = "right";
+        }
+        if (data.section === "body" && data.row.index === totalRowIndex) {
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.fillColor = [236, 253, 245];
+          data.cell.styles.textColor = [15, 23, 42];
+          data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+          data.cell.styles.lineColor = [148, 163, 184];
+        }
+      },
     });
 
     doc.save(`product-reports-${rangeLabel}.pdf`);

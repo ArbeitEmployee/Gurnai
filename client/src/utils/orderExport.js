@@ -73,10 +73,15 @@ const buildAutoFitSheet = (aoa, orientation = "landscape") => {
   aoa.forEach((row) => {
     row.forEach((cell, idx) => {
       const len = String(cell ?? "").length;
-      colWidths[idx] = Math.min(Math.max(colWidths[idx] || 10, len + 3), 42);
+      colWidths[idx] = Math.min(Math.max(colWidths[idx] || 12, len + 5), 48);
     });
   });
   ws["!cols"] = colWidths.map((wch) => ({ wch }));
+  ws["!rows"] = aoa.map((row, idx) => {
+    const isHeader = idx === 0;
+    const isTotal = String(row?.[0] ?? "").toUpperCase().startsWith("TOTAL");
+    return { hpt: isHeader || isTotal ? 24 : 20 };
+  });
   // A4 paper setup (paperSize: 9 = A4 in Excel)
   ws["!pageSetup"] = {
     paperSize: 9,
@@ -289,43 +294,69 @@ export const exportOrdersList = ({ format = "csv", orders = [], filters = {} }) 
     styles: { fontSize: 9, cellPadding: 5, fontStyle: "bold", overflow: "linebreak" },
   });
 
+  const pdfRows = [
+    ...orders.map((order) => {
+      const customer = getOrderCustomerProfile(order);
+      const paymentText = `${formatPaymentMethodLabel(
+        order.paymentMethod || order?.paymentDetails?.method
+      )} (${formatPaymentStatusLabel(order.paymentStatus)})`;
+      return [
+        formatShortOrderNumber(order.orderNumber || order._id),
+        formatDateShort(order.createdAt),
+        customer.name || "Guest",
+        customer.phone || customer.email || "-",
+        getOrderTypeLabel(order),
+        formatBdt(getOrderTotal(order)),
+        order.orderStatus || "pending",
+        paymentText,
+      ];
+    }),
+    [
+      `TOTAL (${orders.length})`,
+      "",
+      "",
+      "",
+      "",
+      formatBdt(totals.total),
+      "",
+      "",
+    ],
+  ];
+  const totalRowIndex = pdfRows.length - 1;
+
   autoTable(doc, {
-    startY: (doc.lastAutoTable?.finalY || 116) + 14,
+    startY: (doc.lastAutoTable?.finalY || 116) + 16,
     margin: { top: 36, right: 28, bottom: 36, left: 28 },
     tableWidth: "auto",
     head: [["Order #", "Date", "Customer", "Contact", "Type", "Total", "Status", "Payment"]],
-    body: [
-      ...orders.map((order) => {
-        const customer = getOrderCustomerProfile(order);
-        const paymentText = `${formatPaymentMethodLabel(
-          order.paymentMethod || order?.paymentDetails?.method
-        )} (${formatPaymentStatusLabel(order.paymentStatus)})`;
-        return [
-          formatShortOrderNumber(order.orderNumber || order._id),
-          formatDateShort(order.createdAt),
-          customer.name || "Guest",
-          customer.phone || customer.email || "-",
-          getOrderTypeLabel(order),
-          formatBdt(getOrderTotal(order)),
-          order.orderStatus || "pending",
-          paymentText,
-        ];
-      }),
-      [
-        `TOTAL (${orders.length})`,
-        "",
-        "",
-        "",
-        "",
-        formatBdt(totals.total),
-        "",
-        "",
-      ],
-    ],
+    body: pdfRows,
     theme: "striped",
-    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
-    styles: { fontSize: 8, cellPadding: 4.5, overflow: "linebreak" },
-    columnStyles: { 5: { halign: "right" } },
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 6,
+      valign: "middle",
+      overflow: "linebreak",
+    },
+    columnStyles: {
+      0: { cellWidth: 68 },
+      1: { cellWidth: 66 },
+      4: { cellWidth: 58 },
+      5: { halign: "right", cellWidth: 78 },
+      6: { cellWidth: 64 },
+    },
+    didParseCell: (data) => {
+      if (data.section === "head" && data.column.index === 5) {
+        data.cell.styles.halign = "right";
+      }
+      if (data.section === "body" && data.row.index === totalRowIndex) {
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.fillColor = [236, 253, 245];
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+        data.cell.styles.lineColor = [148, 163, 184];
+      }
+    },
   });
 
   doc.save(`${baseName}.pdf`);

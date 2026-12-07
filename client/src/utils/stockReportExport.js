@@ -32,10 +32,15 @@ const buildAutoFitSheet = (aoa, orientation = "portrait") => {
   aoa.forEach((row) => {
     row.forEach((cell, idx) => {
       const len = String(cell ?? "").length;
-      colWidths[idx] = Math.min(Math.max(colWidths[idx] || 10, len + 3), 42);
+      colWidths[idx] = Math.min(Math.max(colWidths[idx] || 12, len + 5), 48);
     });
   });
   ws["!cols"] = colWidths.map((wch) => ({ wch }));
+  ws["!rows"] = aoa.map((row, idx) => {
+    const isHeader = idx === 0;
+    const isTotal = String(row?.[0] ?? "").toUpperCase().startsWith("TOTAL");
+    return { hpt: isHeader || isTotal ? 24 : 20 };
+  });
   ws["!pageSetup"] = {
     paperSize: 9,
     orientation,
@@ -113,14 +118,24 @@ export const exportStockReport = ({
     getStatusLabel(row),
   ]);
 
+  const totalRow = [
+    `TOTAL (${totalProducts})`,
+    "",
+    totalStock,
+    "",
+    "",
+    "",
+    "",
+  ];
+
   if (format === "csv") {
-    downloadCsvRows(`${baseName}.csv`, [header, ...body]);
+    downloadCsvRows(`${baseName}.csv`, [header, ...body, totalRow]);
     return;
   }
 
   if (format === "excel") {
     downloadExcelWorkbook(`${baseName}.xlsx`, [
-      { name: "Stock Report", rows: [header, ...body] },
+      { name: "Stock Report", rows: [header, ...body, totalRow] },
       { name: "Summary", rows: summaryRows },
     ]);
     return;
@@ -147,12 +162,8 @@ export const exportStockReport = ({
     styles: { fontSize: 9, cellPadding: 5, fontStyle: "bold" },
   });
 
-  autoTable(doc, {
-    startY: (doc.lastAutoTable?.finalY || 100) + 14,
-    margin: { top: 36, right: 28, bottom: 36, left: 28 },
-    tableWidth: "auto",
-    head: [["Product", "SKU", "Stock", "Low Alert", "Price", "Status"]],
-    body: rows.map((row) => [
+  const pdfRows = [
+    ...rows.map((row) => [
       row.title || "-",
       row.sku || "-",
       `${Number(row.stock || 0)}${row.unit ? ` ${row.unit}` : ""}`,
@@ -160,13 +171,42 @@ export const exportStockReport = ({
       `BDT ${Number(row.regularPrice || 0).toFixed(2)}`,
       getStatusLabel(row),
     ]),
+    [`TOTAL (${totalProducts})`, "", String(totalStock), "", "", ""],
+  ];
+  const totalRowIndex = pdfRows.length - 1;
+
+  autoTable(doc, {
+    startY: (doc.lastAutoTable?.finalY || 100) + 16,
+    margin: { top: 36, right: 28, bottom: 36, left: 28 },
+    tableWidth: "auto",
+    head: [["Product", "SKU", "Stock", "Low Alert", "Price", "Status"]],
+    body: pdfRows,
     theme: "striped",
-    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
-    styles: { fontSize: 8, cellPadding: 4.5, overflow: "linebreak" },
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 6,
+      valign: "middle",
+      overflow: "linebreak",
+    },
     columnStyles: {
-      2: { halign: "right" },
-      3: { halign: "right" },
-      4: { halign: "right" },
+      1: { cellWidth: 78 },
+      2: { halign: "right", cellWidth: 68 },
+      3: { halign: "right", cellWidth: 56 },
+      4: { halign: "right", cellWidth: 82 },
+      5: { cellWidth: 74 },
+    },
+    didParseCell: (data) => {
+      if (data.section === "head" && [2, 3, 4].includes(data.column.index)) {
+        data.cell.styles.halign = "right";
+      }
+      if (data.section === "body" && data.row.index === totalRowIndex) {
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.fillColor = [236, 253, 245];
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+        data.cell.styles.lineColor = [148, 163, 184];
+      }
     },
   });
 

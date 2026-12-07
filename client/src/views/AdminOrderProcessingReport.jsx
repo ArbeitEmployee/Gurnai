@@ -336,7 +336,35 @@ const AdminOrderProcessingReport = () => {
         (order.items || []).length,
       ];
     });
-    const csv = [header, ...body]
+    const totals = filteredOrders.reduce(
+      (acc, order) => ({
+        subtotal: acc.subtotal + Number(order.subtotal || 0),
+        shipping: acc.shipping + Number(order.shippingFee || 0),
+        discount: acc.discount + Number(order.discount || 0),
+        total: acc.total + Number(order.total || 0),
+        items: acc.items + (order.items || []).length,
+      }),
+      { subtotal: 0, shipping: 0, discount: 0, total: 0, items: 0 },
+    );
+    const totalRow = [
+      `TOTAL (${filteredOrders.length})`,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      totals.subtotal.toFixed(2),
+      totals.shipping.toFixed(2),
+      totals.discount.toFixed(2),
+      totals.total.toFixed(2),
+      totals.items,
+    ];
+    const csv = [header, ...body, totalRow]
       .map((line) => line.map(escapeCsv).join(","))
       .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

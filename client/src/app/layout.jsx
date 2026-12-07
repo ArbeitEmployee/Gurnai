@@ -10,10 +10,10 @@ import "./globals.css";
 
 export const metadata = {
   title: {
-    default: "E-Commerce",
-    template: "%s | E-Commerce",
+    default: "Gurnai.com",
+    template: "Gurnai.com - %s",
   },
-  description: "E-Commerce store",
+  description: "Gurnai.com online store",
   icons: {
     icon: [
       { url: "/favicon.png", type: "image/png" },

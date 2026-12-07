@@ -180,6 +180,7 @@ function ExportMenu({
   loading = false,
   compact = false,
   align = "right",
+  dropUp = false,
   variant = "outline",
   fullWidthMobile = false,
   className = "",
@@ -227,7 +228,9 @@ function ExportMenu({
         <div
           className={`absolute ${
             align === "left" ? "left-0" : "right-0"
-          } mt-1.5 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-40`}
+          } ${
+            dropUp ? "bottom-full mb-1.5" : "mt-1.5"
+          } w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-40`}
         >
           {[
             { id: "csv", text: "Export CSV (.csv)" },
@@ -1085,7 +1088,7 @@ export default function InvestmentManager() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {investors.map((inv) => (
+                    {investors.map((inv, idx) => (
                       <tr
                         key={inv._id}
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition cursor-pointer"
@@ -1138,6 +1141,7 @@ export default function InvestmentManager() {
                             <ExportMenu
                               label="Export Investor Statement"
                               compact
+                              dropUp={investors.length > 2 && idx >= investors.length - 2}
                               loading={exportingKey === `investor-${inv._id}`}
                               onSelect={(format) =>
                                 handleExportInvestorStatement(format, inv._id)

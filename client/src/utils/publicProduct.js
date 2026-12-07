@@ -63,3 +63,12 @@ export const getPublicStockBadgeText = (product, variation = null, settings = nu
 
 export const hasPurchasableInventory = (product, variation = null) =>
   getNumericStockValue(variation?.stock ?? product?.stock) > 0;
+
+export const isProductOutOfStock = (product) => {
+  if (!product || product.allowBackorder) return false;
+  if (Array.isArray(product.variations) && product.variations.length > 0) {
+    return product.variations.every((v) => getNumericStockValue(v?.stock) <= 0);
+  }
+  if (product.stock === undefined || product.stock === null) return false;
+  return getNumericStockValue(product.stock) <= 0;
+};

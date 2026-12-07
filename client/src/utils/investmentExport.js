@@ -85,16 +85,60 @@ const downloadCsvRows = (fileName, rows) => {
   URL.revokeObjectURL(link.href);
 };
 
-const buildAutoFitSheet = (aoa, orientation = "landscape") => {
+const formatCurrencyDisplayLength = (num) =>
+  Number(num || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).length;
+
+const buildAutoFitSheet = (
+  aoa,
+  {
+    orientation = "landscape",
+    currencyCols = [],
+    currencyRowLabels = [],
+    headerRows = [0],
+    totalRows = [],
+  } = {},
+) => {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const currencyColSet = new Set(currencyCols);
+  const currencyLabelSet = new Set(currencyRowLabels.map((l) => String(l).toLowerCase()));
+  const headerSet = new Set(headerRows);
+  const totalSet = new Set(totalRows);
   const colWidths = [];
-  aoa.forEach((row) => {
-    row.forEach((cell, idx) => {
-      const len = String(cell ?? "").length;
-      colWidths[idx] = Math.min(Math.max(colWidths[idx] || 10, len + 3), 42);
+
+  aoa.forEach((row, rIdx) => {
+    const firstLabel = String(row?.[0] ?? "").trim().toLowerCase();
+    const isCurrencySummaryRow = currencyLabelSet.has(firstLabel);
+
+    row.forEach((cell, cIdx) => {
+      const addr = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+      const wsCell = ws[addr];
+      const isCurrencyCell =
+        typeof cell === "number" &&
+        (currencyColSet.has(cIdx) || (cIdx === 1 && isCurrencySummaryRow));
+
+      if (wsCell && isCurrencyCell) {
+        wsCell.z = "#,##0.00";
+      } else if (wsCell && typeof cell === "string") {
+        wsCell.t = "s";
+      }
+
+      const displayLen = isCurrencyCell
+        ? formatCurrencyDisplayLength(cell)
+        : String(cell ?? "").length;
+      colWidths[cIdx] = Math.min(Math.max(colWidths[cIdx] || 14, displayLen + 5), 48);
     });
   });
+
   ws["!cols"] = colWidths.map((wch) => ({ wch }));
+  ws["!rows"] = aoa.map((row, idx) => {
+    const isTotal =
+      totalSet.has(idx) || String(row?.[0] ?? "").toUpperCase().startsWith("TOTAL");
+    const isHeader = headerSet.has(idx);
+    return { hpt: isHeader || isTotal ? 24 : 20 };
+  });
   // A4 paper setup (paperSize: 9 = A4 in Excel)
   ws["!pageSetup"] = {
     paperSize: 9,
@@ -108,14 +152,14 @@ const buildAutoFitSheet = (aoa, orientation = "landscape") => {
 
 const downloadExcelWorkbook = (fileName, sheets, orientation = "landscape") => {
   const wb = XLSX.utils.book_new();
-  sheets.forEach(({ name, rows }) => {
+  sheets.forEach(({ name, rows, options = {} }) => {
     const safeName = String(name || "Sheet").slice(0, 31);
     const safeRows = rows.map((row) =>
       row.map((cell) =>
         typeof cell === "string" && cell.length > 32000 ? cell.slice(0, 32000) : cell
       )
     );
-    const ws = buildAutoFitSheet(safeRows, orientation);
+    const ws = buildAutoFitSheet(safeRows, { orientation, ...options });
     XLSX.utils.book_append_sheet(wb, ws, safeName);
   });
   const wbOut = XLSX.write(wb, { bookType: "xlsx", type: "array" });
@@ -251,12 +295,57 @@ export const exportOverallInvestment = ({
   }
 
   if (format === "excel") {
+    const overallRows = [
+      ["Investment Management - Overall Report"],
+      [filterNote],
+      [],
+      ["INVESTMENT OVERALL SUMMARY"],
+      ...overviewRows,
+      [],
+      ["INVESTORS LIST"],
+      investorHeader,
+      ...investorBody,
+      investorTotalRow,
+    ];
+    const investorHeaderIndex = 4 + overviewRows.length + 2;
+    const investorTotalIndex = overallRows.length - 1;
+    const headerRowList = [0, 3, 4, investorHeaderIndex - 1, investorHeaderIndex];
+
+    if (transactions.length > 0) {
+      const txSectionTitleIndex = overallRows.length + 1;
+      const txHeaderIndex = overallRows.length + 2;
+      overallRows.push(
+        [],
+        ["ALL INVESTORS - TRANSACTION LEDGER"],
+        txHeader,
+        ...txBody,
+      );
+      headerRowList.push(txSectionTitleIndex, txHeaderIndex);
+    }
+
     const sheets = [
-      { name: "Overview Summary", rows: overviewRows },
-      { name: "Investors", rows: [investorHeader, ...investorBody, investorTotalRow] },
+      {
+        name: "Overall Report",
+        rows: overallRows,
+        options: {
+          currencyCols: [4, 5, 6, 7, 8],
+          currencyRowLabels: [
+            "Total Capital Invested",
+            "Total Profit Distributed",
+            "Total Withdrawn",
+            "Outstanding Balance",
+          ],
+          headerRows: headerRowList,
+          totalRows: [investorTotalIndex],
+        },
+      },
     ];
     if (transactions.length > 0) {
-      sheets.push({ name: "All Transactions", rows: [txHeader, ...txBody] });
+      sheets.push({
+        name: "All Transactions",
+        rows: [txHeader, ...txBody],
+        options: { currencyCols: [8], headerRows: [0] },
+      });
     }
     downloadExcelWorkbook(`${baseName}.xlsx`, sheets);
     return;
@@ -264,15 +353,17 @@ export const exportOverallInvestment = ({
 
   // PDF
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const marginX = 28;
   doc.setFontSize(16);
-  doc.text("Investment Management - Overall Report", 40, 42);
+  doc.text("Investment Management - Overall Report", marginX, 42);
   doc.setFontSize(9.5);
   doc.setTextColor(100);
-  doc.text(filterNote, 40, 60);
+  doc.text(filterNote, marginX, 60);
   doc.setTextColor(0);
 
   autoTable(doc, {
     startY: 74,
+    margin: { top: 36, right: marginX, bottom: 36, left: marginX },
     head: [["Summary Metric", "Amount / Value"]],
     body: [
       ["Total Capital Invested", formatBdt(overview?.totalCapitalInvested)],
@@ -282,54 +373,80 @@ export const exportOverallInvestment = ({
       ["Total Investors", String(overview?.investorCount ?? investors.length)],
     ],
     theme: "grid",
-    headStyles: { fillColor: [79, 70, 229], fontSize: 9 },
-    styles: { fontSize: 9, cellPadding: 5 },
+    headStyles: { fillColor: [79, 70, 229], fontSize: 9, cellPadding: 6, valign: "middle" },
+    styles: { fontSize: 9, cellPadding: 6, valign: "middle", overflow: "linebreak" },
+    columnStyles: { 1: { halign: "right" } },
+    didParseCell: (data) => {
+      if (data.section === "head" && data.column.index === 1) {
+        data.cell.styles.halign = "right";
+      }
+    },
     tableWidth: 360,
   });
 
+  const overviewInvestorRows = [
+    ...investors.map((inv) => [
+      inv.name || "-",
+      inv.phone || inv.email || "-",
+      inv.status || "active",
+      formatBdt(inv.totalInvested),
+      formatBdt(inv.totalProfitEarned),
+      formatBdt(inv.totalWithdrawn),
+      formatBdt(inv.currentBalance),
+    ]),
+    [
+      `TOTAL (${investors.length})`,
+      "",
+      "",
+      formatBdt(totals.totalInvested),
+      formatBdt(totals.totalProfitEarned),
+      formatBdt(totals.totalWithdrawn),
+      formatBdt(totals.currentBalance),
+    ],
+  ];
+  const overviewTotalRowIndex = overviewInvestorRows.length - 1;
+  const overviewRightCols = new Set([3, 4, 5, 6]);
+
   autoTable(doc, {
     startY: (doc.lastAutoTable?.finalY || 180) + 18,
+    margin: { top: 36, right: marginX, bottom: 36, left: marginX },
+    tableWidth: "auto",
     head: [
       ["Investor", "Contact", "Status", "Capital Invested", "Profit Earned", "Total Withdrawn", "Current Balance"],
     ],
-    body: [
-      ...investors.map((inv) => [
-        inv.name || "-",
-        inv.phone || inv.email || "-",
-        inv.status || "active",
-        formatBdt(inv.totalInvested),
-        formatBdt(inv.totalProfitEarned),
-        formatBdt(inv.totalWithdrawn),
-        formatBdt(inv.currentBalance),
-      ]),
-      [
-        `TOTAL (${investors.length})`,
-        "",
-        "",
-        formatBdt(totals.totalInvested),
-        formatBdt(totals.totalProfitEarned),
-        formatBdt(totals.totalWithdrawn),
-        formatBdt(totals.currentBalance),
-      ],
-    ],
+    body: overviewInvestorRows,
     theme: "striped",
-    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
-    styles: { fontSize: 8.5, cellPadding: 5 },
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: { fontSize: 8.5, cellPadding: 6, valign: "middle", overflow: "linebreak" },
     columnStyles: {
       3: { halign: "right" },
       4: { halign: "right" },
       5: { halign: "right" },
       6: { halign: "right" },
     },
+    didParseCell: (data) => {
+      if (data.section === "head" && overviewRightCols.has(data.column.index)) {
+        data.cell.styles.halign = "right";
+      }
+      if (data.section === "body" && data.row.index === overviewTotalRowIndex) {
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.fillColor = [236, 253, 245];
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+        data.cell.styles.lineColor = [148, 163, 184];
+      }
+    },
   });
 
   if (transactions.length > 0) {
     doc.addPage();
     doc.setFontSize(13);
-    doc.text("All Investors - Transaction Ledger", 40, 40);
+    doc.text("All Investors - Transaction Ledger", marginX, 40);
 
     autoTable(doc, {
       startY: 54,
+      margin: { top: 36, right: marginX, bottom: 36, left: marginX },
+      tableWidth: "auto",
       head: [["Date", "Investor", "Type", "Period / Note", "Method", "Amount"]],
       body: transactions.map((tx) => {
         const pos = isPositiveTx(tx.type);
@@ -346,9 +463,14 @@ export const exportOverallInvestment = ({
         ];
       }),
       theme: "striped",
-      headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
-      styles: { fontSize: 8, cellPadding: 4.5 },
+      headStyles: { fillColor: [30, 41, 59], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+      styles: { fontSize: 8.5, cellPadding: 6, valign: "middle", overflow: "linebreak" },
       columnStyles: { 5: { halign: "right" } },
+      didParseCell: (data) => {
+        if (data.section === "head" && data.column.index === 5) {
+          data.cell.styles.halign = "right";
+        }
+      },
     });
   }
 
@@ -408,55 +530,90 @@ export const exportInvestorsTable = ({ format = "csv", investors = [], filters =
   }
 
   if (format === "excel") {
+    const excelRows = [
+      ["Investors Summary List"],
+      [filterNote],
+      [],
+      header,
+      ...body,
+      totalRow,
+    ];
     downloadExcelWorkbook(`${baseName}.xlsx`, [
-      { name: "Investors", rows: [header, ...body, totalRow] },
+      {
+        name: "Investors",
+        rows: excelRows,
+        options: {
+          currencyCols: [4, 5, 6, 7],
+          headerRows: [0, 3],
+          totalRows: [excelRows.length - 1],
+        },
+      },
     ]);
     return;
   }
 
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const marginX = 28;
   doc.setFontSize(15);
-  doc.text("Investors Summary List", 40, 40);
+  doc.text("Investors Summary List", marginX, 40);
   doc.setFontSize(9.5);
   doc.setTextColor(100);
-  doc.text(filterNote, 40, 58);
+  doc.text(filterNote, marginX, 58);
   doc.setTextColor(0);
+
+  const investorPdfRows = [
+    ...investors.map((inv) => [
+      inv.name || "-",
+      inv.phone || "-",
+      inv.email || "-",
+      inv.status || "active",
+      formatBdt(inv.totalInvested),
+      formatBdt(inv.totalProfitEarned),
+      formatBdt(inv.totalWithdrawn),
+      formatBdt(inv.currentBalance),
+    ]),
+    [
+      `TOTAL (${investors.length})`,
+      "",
+      "",
+      "",
+      formatBdt(totals.totalInvested),
+      formatBdt(totals.totalProfitEarned),
+      formatBdt(totals.totalWithdrawn),
+      formatBdt(totals.currentBalance),
+    ],
+  ];
+  const investorTotalRowIndex = investorPdfRows.length - 1;
+  const investorRightCols = new Set([4, 5, 6, 7]);
 
   autoTable(doc, {
     startY: 72,
+    margin: { top: 36, right: marginX, bottom: 36, left: marginX },
+    tableWidth: "auto",
     head: [
       ["Investor", "Phone", "Email", "Status", "Capital Invested", "Profit Earned", "Total Withdrawn", "Current Balance"],
     ],
-    body: [
-      ...investors.map((inv) => [
-        inv.name || "-",
-        inv.phone || "-",
-        inv.email || "-",
-        inv.status || "active",
-        formatBdt(inv.totalInvested),
-        formatBdt(inv.totalProfitEarned),
-        formatBdt(inv.totalWithdrawn),
-        formatBdt(inv.currentBalance),
-      ]),
-      [
-        `TOTAL (${investors.length})`,
-        "",
-        "",
-        "",
-        formatBdt(totals.totalInvested),
-        formatBdt(totals.totalProfitEarned),
-        formatBdt(totals.totalWithdrawn),
-        formatBdt(totals.currentBalance),
-      ],
-    ],
+    body: investorPdfRows,
     theme: "striped",
-    headStyles: { fillColor: [79, 70, 229], fontSize: 8.5 },
-    styles: { fontSize: 8.5, cellPadding: 5 },
+    headStyles: { fillColor: [79, 70, 229], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: { fontSize: 8.5, cellPadding: 6, valign: "middle", overflow: "linebreak" },
     columnStyles: {
       4: { halign: "right" },
       5: { halign: "right" },
       6: { halign: "right" },
       7: { halign: "right" },
+    },
+    didParseCell: (data) => {
+      if (data.section === "head" && investorRightCols.has(data.column.index)) {
+        data.cell.styles.halign = "right";
+      }
+      if (data.section === "body" && data.row.index === investorTotalRowIndex) {
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.fillColor = [236, 253, 245];
+        data.cell.styles.textColor = [15, 23, 42];
+        data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+        data.cell.styles.lineColor = [148, 163, 184];
+      }
     },
   });
 
@@ -523,28 +680,59 @@ export const exportInvestorStatement = ({
   }
 
   if (format === "excel") {
-    downloadExcelWorkbook(`${baseName}.xlsx`, [
-      { name: "Investor Summary", rows: summaryRows },
-      { name: "Transactions", rows: [txHeader, ...txBody] },
-    ]);
+    const statementTxRows =
+      txBody.length > 0 ? txBody : [["-", "No transactions found", "-", "-", "-", "-", 0]];
+    const statementRows = [
+      [`Investor Statement: ${investor?.name || "Investor"}`],
+      [],
+      ["INVESTOR SUMMARY"],
+      ...summaryRows,
+      [],
+      ["TRANSACTION HISTORY"],
+      txHeader,
+      ...statementTxRows,
+    ];
+    const txHeaderIndex = 3 + summaryRows.length + 2;
+    downloadExcelWorkbook(
+      `${baseName}.xlsx`,
+      [
+        {
+          name: "Investor Statement",
+          rows: statementRows,
+          options: {
+            currencyCols: [6],
+            currencyRowLabels: [
+              "Total Capital Invested",
+              "Total Profit Received",
+              "Total Withdrawn",
+              "Current Balance",
+            ],
+            headerRows: [0, 2, 3, txHeaderIndex - 1, txHeaderIndex],
+          },
+        },
+      ],
+      "portrait",
+    );
     return;
   }
 
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const marginX = 28;
   doc.setFontSize(16);
-  doc.text(`Investor Statement: ${investor?.name || "Investor"}`, 40, 42);
+  doc.text(`Investor Statement: ${investor?.name || "Investor"}`, marginX, 42);
   doc.setFontSize(9.5);
   doc.setTextColor(100);
   doc.text(
     `Status: ${investor?.status || "active"}  |  Phone: ${investor?.phone || "N/A"}  |  Email: ${investor?.email || "N/A"}`,
-    40,
+    marginX,
     60
   );
-  doc.text(`Date: ${dateRangeLabel}  |  Filter: ${filterLabel}`, 40, 75);
+  doc.text(`Date: ${dateRangeLabel}  |  Filter: ${filterLabel}`, marginX, 75);
   doc.setTextColor(0);
 
   autoTable(doc, {
     startY: 90,
+    margin: { top: 36, right: marginX, bottom: 36, left: marginX },
     head: [["Total Capital Invested", "Total Profit Received", "Total Withdrawn", "Current Balance"]],
     body: [
       [
@@ -555,12 +743,14 @@ export const exportInvestorStatement = ({
       ],
     ],
     theme: "grid",
-    headStyles: { fillColor: [79, 70, 229], fontSize: 8.5 },
-    styles: { fontSize: 9, cellPadding: 6, fontStyle: "bold" },
+    headStyles: { fillColor: [79, 70, 229], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: { fontSize: 9, cellPadding: 6, fontStyle: "bold", valign: "middle", overflow: "linebreak" },
   });
 
   autoTable(doc, {
     startY: (doc.lastAutoTable?.finalY || 150) + 18,
+    margin: { top: 36, right: marginX, bottom: 36, left: marginX },
+    tableWidth: "auto",
     head: [["Date", "Type", "Period / Details", "Method", "Amount"]],
     body:
       transactions.length > 0
@@ -579,9 +769,14 @@ export const exportInvestorStatement = ({
           })
         : [["-", "No transactions found", "-", "-", "-"]],
     theme: "striped",
-    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
-    styles: { fontSize: 8.5, cellPadding: 5 },
+    headStyles: { fillColor: [30, 41, 59], fontSize: 8.5, cellPadding: 6, valign: "middle" },
+    styles: { fontSize: 8.5, cellPadding: 6, valign: "middle", overflow: "linebreak" },
     columnStyles: { 4: { halign: "right" } },
+    didParseCell: (data) => {
+      if (data.section === "head" && data.column.index === 4) {
+        data.cell.styles.halign = "right";
+      }
+    },
   });
 
   doc.save(`${baseName}.pdf`);

@@ -19,6 +19,7 @@ import { setBuyNowItem } from "../../utils/buyNowStorage";
 import { useCart } from "../../context/CartContext";
 import { useThemeColors } from "../../hooks/useThemeColors";
 import { getFullImageUrl } from "../../utils/cloudinary";
+import { isProductOutOfStock } from "../../utils/publicProduct";
 import {
   getDefaultSelectedVariants,
   getProductPricingForSelectedVariants,
@@ -266,6 +267,7 @@ const LandingSectionProductCard = ({
 
   const productId = product?._id || product?.id;
   const discountLabel = buildDiscountLabel(pricing);
+  const isOutOfStock = useMemo(() => isProductOutOfStock(product), [product]);
   const ratingValue = Number(product?.averageRating || product?.rating || 5.0);
   const totalReviews = Number(product?.reviewCount || product?.numReviews || 1);
 
@@ -329,12 +331,19 @@ const LandingSectionProductCard = ({
         onMouseMove={handleImageMouseMove}
         onMouseLeave={() => setActiveImageIndex(0)}
       >
-        {/* Discount Badge on Top-Left (Site Green) */}
-        {discountLabel ? (
-          <div className="absolute left-2.5 top-2.5 z-20 pointer-events-none">
-            <span className="inline-flex items-center rounded-md bg-[#679a4d] px-2 py-0.5 text-[11px] font-bold text-white shadow-xs">
-              -{discountLabel}
-            </span>
+        {/* Top-Left Badges (Out of Stock & Discount) */}
+        {(isOutOfStock || discountLabel) ? (
+          <div className="absolute left-2.5 top-2.5 z-20 flex flex-col items-start gap-1 pointer-events-none">
+            {isOutOfStock ? (
+              <span className="inline-flex items-center rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                Out of Stock
+              </span>
+            ) : null}
+            {discountLabel ? (
+              <span className="inline-flex items-center rounded-md bg-[#679a4d] px-2 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                -{discountLabel}
+              </span>
+            ) : null}
           </div>
         ) : null}
 

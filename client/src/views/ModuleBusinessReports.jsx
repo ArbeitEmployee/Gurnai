@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { toast } from "react-hot-toast";
 import jsPDF from "jspdf";
@@ -65,15 +65,16 @@ const escapeHtml = (value) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
-const downloadExcelFile = (fileName, header = [], bodyRows = []) => {
+const downloadExcelFile = (fileName, header = [], bodyRows = [], hasTotalRow = false) => {
   const headerHtml = `<tr>${header
     .map((column) => `<th>${escapeHtml(column)}</th>`)
     .join("")}</tr>`;
   const rowsHtml = bodyRows
-    .map(
-      (row) =>
-        `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`,
-    )
+    .map((row, idx) => {
+      const isTotal = hasTotalRow && idx === bodyRows.length - 1;
+      const cls = isTotal ? ' class="total-row"' : "";
+      return `<tr${cls}>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
+    })
     .join("");
 
   const html = `<!DOCTYPE html>
@@ -82,8 +83,9 @@ const downloadExcelFile = (fileName, header = [], bodyRows = []) => {
   <meta charset="UTF-8" />
   <style>
     table { border-collapse: collapse; width: 100%; }
-    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
+    th, td { border: 1px solid #d1d5db; padding: 8px 10px; text-align: left; vertical-align: middle; }
     th { background: #111827; color: #ffffff; font-weight: 600; }
+    tr.total-row td { font-weight: 700; background: #ecfdf5; color: #0f172a; border-top: 2px solid #94a3b8; }
   </style>
 </head>
 <body>
@@ -253,6 +255,26 @@ const ModuleBusinessReports = () => {
     await loadModuleReport({ type: nextType });
   };
 
+  const buildTotalRow = () => {
+    if (!columns.length || !rows.length) return null;
+    const hasNumericCol = columns.some(
+      (col) => col.type === "number" || col.type === "currency",
+    );
+    if (!hasNumericCol) return null;
+
+    return columns.map((column, idx) => {
+      if (idx === 0) return `TOTAL (${rows.length})`;
+      if (column.type === "currency" || column.type === "number") {
+        const sum = rows.reduce((acc, row) => {
+          const val = Number(row?.[column.key]);
+          return Number.isFinite(val) ? acc + val : acc;
+        }, 0);
+        return formatCell(sum, column.type);
+      }
+      return "";
+    });
+  };
+
   const downloadCsv = () => {
     if (!columns.length || !rows.length) {
       toast.error("No rows to download");
@@ -263,9 +285,11 @@ const ModuleBusinessReports = () => {
     const bodyRows = rows.map((row) =>
       columns.map((column) => formatCell(row[column.key], column.type)),
     );
+    const totalRow = buildTotalRow();
+    const allRows = totalRow ? [header, ...bodyRows, totalRow] : [header, ...bodyRows];
 
     const fileName = `report-${reportType}-${fromDate || "start"}-${toDate || "today"}.csv`;
-    downloadCsvFile(fileName, [header, ...bodyRows]);
+    downloadCsvFile(fileName, allRows);
     toast.success("CSV downloaded");
   };
 
@@ -279,9 +303,11 @@ const ModuleBusinessReports = () => {
     const bodyRows = rows.map((row) =>
       columns.map((column) => formatCell(row[column.key], column.type)),
     );
+    const totalRow = buildTotalRow();
+    const finalRows = totalRow ? [...bodyRows, totalRow] : bodyRows;
 
     const fileName = `report-${reportType}-${fromDate || "start"}-${toDate || "today"}.xls`;
-    downloadExcelFile(fileName, header, bodyRows);
+    downloadExcelFile(fileName, header, finalRows, Boolean(totalRow));
     toast.success("Excel downloaded");
   };
 
@@ -322,16 +348,40 @@ const ModuleBusinessReports = () => {
       });
     }
 
+    const bodyRows = rows.map((row) =>
+      columns.map((column) => formatCell(row[column.key], column.type)),
+    );
+    const totalRow = buildTotalRow();
+    const pdfRows = totalRow ? [...bodyRows, totalRow] : bodyRows;
+    const totalRowIndex = totalRow ? pdfRows.length - 1 : -1;
+    const colStyles = {};
+    columns.forEach((col, idx) => {
+      if (col.type === "currency" || col.type === "number") {
+        colStyles[idx] = { halign: "right" };
+      }
+    });
+
     autoTable(doc, {
       startY: (doc.lastAutoTable?.finalY || 86) + 18,
       head: [columns.map((column) => column.label || toTitleCase(column.key))],
-      body: rows.map((row) =>
-        columns.map((column) => formatCell(row[column.key], column.type)),
-      ),
+      body: pdfRows,
       theme: "striped",
-      styles: { fontSize: 9, cellPadding: 4 },
-      headStyles: { fillColor: [17, 24, 39] },
+      headStyles: { fillColor: [17, 24, 39], fontSize: 9, cellPadding: 6, valign: "middle" },
+      styles: { fontSize: 9, cellPadding: 6, valign: "middle", overflow: "linebreak" },
+      columnStyles: colStyles,
       margin: { left: 40, right: 40 },
+      didParseCell: (data) => {
+        if (data.section === "head" && colStyles[data.column.index]?.halign === "right") {
+          data.cell.styles.halign = "right";
+        }
+        if (totalRowIndex >= 0 && data.section === "body" && data.row.index === totalRowIndex) {
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.fillColor = [236, 253, 245];
+          data.cell.styles.textColor = [15, 23, 42];
+          data.cell.styles.lineWidth = { top: 0.75, bottom: 0.75, left: 0, right: 0 };
+          data.cell.styles.lineColor = [148, 163, 184];
+        }
+      },
     });
 
     doc.save(`report-${reportType}-${fromDate || "start"}-${toDate || "today"}.pdf`);
