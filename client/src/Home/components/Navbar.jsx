@@ -29,10 +29,8 @@ import usePublicSettings from "../../hooks/usePublicSettings";
 import { toPublicAssetUrl } from "../../utils/publicSettings";
 import { fetchPublicCategories } from "../../utils/publicCategories";
 import AuthModal from "../../components/AuthModal";
-import WoodmartCategoryDrawer from "./WoodmartCategoryDrawer";
 import SideCartDrawer from "./SideCartDrawer";
 import SideWishlistDrawer from "./SideWishlistDrawer";
-import { buildCategoryTree } from "../../utils/publicCategories";
 import { useLanguage } from "../../context/LanguageContext";
 import { useThemeColors } from "../../hooks/useThemeColors";
 import { getFullImageUrl } from "../../utils/cloudinary";
@@ -105,14 +103,8 @@ const Navbar = () => {
   const [userName, setUserName] = useState("");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(true);
-  const [woodmartDrawerOpen, setWoodmartDrawerOpen] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [wishlistDrawerOpen, setWishlistDrawerOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState("categories"); // "categories" | "menu"
-  const [selectedMobileCategory, setSelectedMobileCategory] = useState(null);
-  const [mobileCategoryProducts, setMobileCategoryProducts] = useState([]);
-  const [loadingMobileCategoryProducts, setLoadingMobileCategoryProducts] = useState(false);
-  const [expandedMobileCategories, setExpandedMobileCategories] = useState({});
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalView, setAuthModalView] = useState("login");
 
@@ -241,39 +233,6 @@ const Navbar = () => {
   const logoText = String(website?.logoText || "").trim();
   const brandLogoText = logoText || brandName;
 
-  // Load products when user selects a category inside mobile drawer
-  useEffect(() => {
-    if (!selectedMobileCategory?._id) {
-      setMobileCategoryProducts([]);
-      return;
-    }
-    let active = true;
-    setLoadingMobileCategoryProducts(true);
-    axios
-      .get(`${baseUrl}/products/public`, {
-        params: { category: selectedMobileCategory._id, limit: 6 },
-      })
-      .then((res) => {
-        if (!active) return;
-        const prods = Array.isArray(res.data?.products)
-          ? res.data.products
-          : Array.isArray(res.data)
-          ? res.data
-          : [];
-        setMobileCategoryProducts(prods);
-      })
-      .catch((err) => {
-        console.error("Failed to load mobile category products", err);
-        if (active) setMobileCategoryProducts([]);
-      })
-      .finally(() => {
-        if (active) setLoadingMobileCategoryProducts(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedMobileCategory]);
   const hydratedBrandName = settingsReady ? brandName : "E-Commerce";
   const hydratedLogo = settingsReady ? logo : "";
   const hydratedLogoText = settingsReady ? brandLogoText : "E-Commerce";
@@ -563,21 +522,10 @@ const Navbar = () => {
             </Link>
           </div>
 
-          {/* Center: Woodmart Separate Categories Button & Compact Pure Search Bar */}
-          <div className="flex-1 max-w-lg lg:max-w-xl flex items-center gap-3 hidden sm:flex">
-            {/* 1. SEPARATE CATEGORIES GREEN PILL BUTTON */}
-            <button
-              type="button"
-              onClick={() => setWoodmartDrawerOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#7bb561] hover:bg-[#6fa555] text-white font-bold text-xs sm:text-sm shadow-sm transition-all duration-200 cursor-pointer shrink-0"
-              title="Browse categories"
-            >
-              <FiMenu className="h-4 w-4" />
-              <span>Categories</span>
-            </button>
-
-            {/* 2. SEPARATE ROUNDED SEARCH BAR (COMPACT) */}
-            <div ref={searchRef} className="w-64 md:w-72 lg:w-80 relative">
+          {/* Center: Compact Pure Search Bar */}
+          <div className="flex-1 max-w-lg lg:max-w-xl flex items-center justify-center hidden sm:flex">
+            {/* SEPARATE ROUNDED SEARCH BAR (COMPACT) */}
+            <div ref={searchRef} className="w-72 md:w-80 lg:w-96 relative">
               <form
                 onSubmit={handleSearchSubmit}
                 className="flex items-center w-full rounded-full bg-white border border-gray-200 hover:border-gray-300 focus-within:border-gray-400 px-3.5 py-1.5 transition-all shadow-[0_1px_4px_rgba(0,0,0,0.02)]"
@@ -992,331 +940,62 @@ const Navbar = () => {
                   </form>
                 </div>
 
-                {/* WOODMART DUAL TABS: [ CATEGORIES ] [ MENU ] */}
-                <div className="grid grid-cols-2 bg-gray-100/70 border-t border-gray-100 text-xs font-bold uppercase tracking-wider text-center">
-                  <button
-                    type="button"
-                    onClick={() => setMobileTab("categories")}
-                    className={`py-3 transition-colors relative cursor-pointer ${
-                      mobileTab === "categories"
-                        ? "bg-white text-gray-900 shadow-2xs font-extrabold"
-                        : "text-gray-500 hover:text-gray-800 bg-gray-100/60"
-                    }`}
-                  >
-                    Categories
-                    {mobileTab === "categories" && (
-                      <span className="absolute bottom-0 inset-x-0 h-[2.5px] bg-[#7bb561]" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMobileTab("menu")}
-                    className={`py-3 transition-colors relative cursor-pointer ${
-                      mobileTab === "menu"
-                        ? "bg-white text-gray-900 shadow-2xs font-extrabold"
-                        : "text-gray-500 hover:text-gray-800 bg-gray-100/60"
-                    }`}
-                  >
+                {/* Mobile Menu Section Header */}
+                <div className="px-4 py-2.5 bg-gray-50/80 border-t border-gray-100 flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                     Menu
-                    {mobileTab === "menu" && (
-                      <span className="absolute bottom-0 inset-x-0 h-[2.5px] bg-[#7bb561]" />
-                    )}
-                  </button>
+                  </span>
                 </div>
               </div>
 
-              {/* Middle: Tab Content (Scrollable with smooth horizontal slide animation) */}
+              {/* Middle: Mobile Menu Navigation */}
               <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar relative">
-                {mobileTab === "categories" ? (
-                  <AnimatePresence mode="wait" initial={false}>
-                    {selectedMobileCategory ? (
-                      /* SUB-PAGE: SLIDES IN SMOOTHLY FROM RIGHT TO LEFT */
-                      <motion.div
-                        key="drilldown-subview"
-                        initial={{ x: "100%", opacity: 0 }}
-                        animate={{ x: 0, opacity: 1 }}
-                        exit={{ x: "100%", opacity: 0 }}
-                        transition={{ duration: 0.28, ease: [0.25, 1, 0.5, 1] }}
-                        className="flex flex-col min-h-full bg-white"
-                      >
-                        {/* Back to Categories Bar */}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedMobileCategory(null)}
-                          className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 hover:bg-gray-50 text-gray-700 font-semibold text-xs tracking-wide transition cursor-pointer text-left"
-                        >
-                          <div className="w-6 h-6 border-r border-gray-200 flex items-center justify-center -ml-1 pr-2">
-                            <FiChevronLeft className="w-4 h-4 text-gray-600" />
-                          </div>
-                          <span className="font-bold text-gray-800">Back To Categories</span>
-                        </button>
-
-                        <div className="p-4 space-y-4">
-                          {/* Parent Category Title */}
-                          <div className="border-b border-gray-100 pb-2">
-                            <Link
-                              to={`/shop?category=${selectedMobileCategory._id}`}
-                              onClick={() => {
-                                setSelectedMobileCategory(null);
-                                setMobileMenuOpen(false);
-                              }}
-                              className="text-base font-bold text-gray-900 hover:text-[#7bb561] transition"
-                            >
-                              {selectedMobileCategory.name}
-                            </Link>
-                          </div>
-
-                          {/* Subcategories List with Thumbnail + Name */}
-                          {(() => {
-                            const subItems =
-                              selectedMobileCategory.children ||
-                              selectedMobileCategory.subcategories ||
-                              [];
-
-                            return subItems.length > 0 ? (
-                              <div className="space-y-1">
-                                {subItems.map((sub) => {
-                                  const subImg = sub.image ? toPublicAssetUrl(sub.image) : "";
-                                  return (
-                                    <Link
-                                      key={sub._id}
-                                      to={`/shop?category=${sub._id}`}
-                                      onClick={() => {
-                                        setSelectedMobileCategory(null);
-                                        setMobileMenuOpen(false);
-                                      }}
-                                      className="flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-gray-50 transition group"
-                                    >
-                                      {subImg ? (
-                                        <img
-                                          src={subImg}
-                                          alt={sub.name}
-                                          className="w-7 h-7 object-contain rounded shrink-0"
-                                        />
-                                      ) : (
-                                        <FiFolder className="w-5 h-5 text-gray-400 group-hover:text-[#7bb561] shrink-0" />
-                                      )}
-                                      <span className="text-xs sm:text-[13px] font-semibold text-gray-700 group-hover:text-black">
-                                        {sub.name}
-                                      </span>
-                                    </Link>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              <div className="py-2 text-xs text-gray-400 italic">
-                                No subcategories available
-                              </div>
-                            );
-                          })()}
-
-                          {/* Category Promo Banner */}
-                          {selectedMobileCategory.image ? (
-                            <Link
-                              to={`/shop?category=${selectedMobileCategory._id}`}
-                              onClick={() => {
-                                setSelectedMobileCategory(null);
-                                setMobileMenuOpen(false);
-                              }}
-                              className="flex items-center justify-center w-full rounded-2xl overflow-hidden relative shadow-xs border border-gray-100 bg-[#f8faf7] group mt-2"
-                            >
-                              <img
-                                src={getFullImageUrl(selectedMobileCategory.image)}
-                                alt={selectedMobileCategory.name}
-                                className="w-full h-auto max-h-52 object-contain block group-hover:scale-[1.02] transition-transform duration-300"
-                              />
-                            </Link>
-                          ) : (
-                            <Link
-                              to={`/shop?category=${selectedMobileCategory._id}`}
-                              onClick={() => {
-                                setSelectedMobileCategory(null);
-                                setMobileMenuOpen(false);
-                              }}
-                              className="block w-full py-4 px-3 rounded-2xl bg-[#dbe8d2] text-center text-xs font-bold text-[#5a9241] hover:bg-[#cee0c3] transition mt-2"
-                            >
-                              Shop all {selectedMobileCategory.name} →
-                            </Link>
-                          )}
-
-                          {/* Popular Products Shelf in Mobile View */}
-                          <div className="pt-2">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                                Popular in {selectedMobileCategory.name}
-                              </span>
-                              <Link
-                                to={`/shop?category=${selectedMobileCategory._id}`}
-                                onClick={() => {
-                                  setSelectedMobileCategory(null);
-                                  setMobileMenuOpen(false);
-                                }}
-                                className="text-[11px] font-bold text-[#7bb561] hover:underline"
-                              >
-                                View All
-                              </Link>
-                            </div>
-
-                            {loadingMobileCategoryProducts ? (
-                              <div className="grid grid-cols-2 gap-2">
-                                {[1, 2].map((n) => (
-                                  <div key={n} className="h-40 rounded-xl bg-gray-100 animate-pulse" />
-                                ))}
-                              </div>
-                            ) : mobileCategoryProducts.length > 0 ? (
-                              <div className="grid grid-cols-2 gap-2.5">
-                                {mobileCategoryProducts.slice(0, 4).map((prod) => {
-                                  const prodImg =
-                                    prod.image ||
-                                    (Array.isArray(prod.images) && prod.images[0]) ||
-                                    "";
-
-                                  return (
-                                    <div
-                                      key={prod._id}
-                                      className="rounded-xl border border-gray-100 bg-white flex flex-col justify-between overflow-hidden shadow-2xs"
-                                    >
-                                      <Link
-                                        to={`/product/${prod.slug || prod._id}`}
-                                        onClick={() => {
-                                          setSelectedMobileCategory(null);
-                                          setMobileMenuOpen(false);
-                                        }}
-                                        className="block relative w-full h-24 bg-gray-50 overflow-hidden"
-                                      >
-                                        {prodImg ? (
-                                          <img
-                                            src={getFullImageUrl(prodImg, 200)}
-                                            alt={prod.title}
-                                            className="w-full h-full object-cover block"
-                                          />
-                                        ) : (
-                                          <div className="w-full h-full flex items-center justify-center text-gray-300">
-                                            <FiShoppingBag className="w-5 h-5" />
-                                          </div>
-                                        )}
-                                      </Link>
-                                      <div className="p-2">
-                                        <Link
-                                          to={`/product/${prod.slug || prod._id}`}
-                                          onClick={() => {
-                                            setSelectedMobileCategory(null);
-                                            setMobileMenuOpen(false);
-                                          }}
-                                          className="text-[11px] font-semibold text-gray-800 line-clamp-1 block hover:text-[#7bb561]"
-                                        >
-                                          {prod.title}
-                                        </Link>
-                                        <p className="text-xs font-bold text-[#7bb561] mt-0.5">
-                                          ৳{prod.price}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              <div className="p-3 text-center text-xs text-gray-400 bg-gray-50 rounded-xl">
-                                No products listed in this category yet
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </motion.div>
-                    ) : (
-                      /* TAB 1: MAIN WOODMART CATEGORIES LIST (SLIDES SLIGHTLY LEFT WHEN SUBVIEW OPENS) */
-                      <motion.div
-                        key="categories-mainlist"
-                        initial={{ x: "-20%", opacity: 0 }}
-                        animate={{ x: 0, opacity: 1 }}
-                        exit={{ x: "-20%", opacity: 0 }}
-                        transition={{ duration: 0.25, ease: "easeOut" }}
-                        className="divide-y divide-gray-100"
-                      >
-                        {buildCategoryTree(visibleCategories).map((cat) => {
-                          const catImage = cat.image ? toPublicAssetUrl(cat.image) : "";
-                          const subItems = cat.children || cat.subcategories || [];
-                          const hasSubs = subItems.length > 0;
-
-                          return (
-                            <div
-                              key={cat._id}
-                              onClick={() => setSelectedMobileCategory(cat)}
-                              className="flex items-center justify-between px-4 py-3 hover:bg-gray-50/70 transition cursor-pointer group"
-                            >
-                              <div className="flex items-center gap-3 flex-1 min-w-0">
-                                {catImage ? (
-                                  <img
-                                    src={catImage}
-                                    alt={cat.name}
-                                    className="w-5 h-5 object-contain rounded shrink-0"
-                                  />
-                                ) : (
-                                  <FiFolder className="w-4 h-4 text-gray-400 shrink-0" />
-                                )}
-                                <span className="text-xs sm:text-[13px] font-semibold text-gray-800 truncate group-hover:text-black">
-                                  {cat.name}
-                                </span>
-                              </div>
-
-                              <div className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 group-hover:text-black shrink-0">
-                                <FiChevronRight className="w-4 h-4" />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                ) : (
-                  /* TAB 2: MENU NAVIGATION (HOME, SHOP, CONTACT, WISHLIST, ORDERS) */
-                  <div className="divide-y divide-gray-100">
-                    <nav className="flex flex-col text-xs sm:text-[13px] font-semibold text-gray-800 uppercase tracking-wider">
-                      <Link
-                        to="/"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
-                      >
-                        <span>HOME</span>
-                        <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
-                      </Link>
-                      <Link
-                        to="/shop"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
-                      >
-                        <span>SHOP</span>
-                        <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
-                      </Link>
-                      <Link
-                        to="/contact"
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
-                      >
-                        <span>CONTACT</span>
-                        <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          setWishlistDrawerOpen(true);
-                        }}
-                        className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between text-left transition"
-                      >
-                        <div className="flex items-center gap-2">
-                          <FiHeart className="w-4 h-4 text-rose-500" />
-                          <span>WISHLIST</span>
-                        </div>
-                        {safeWishlistCount > 0 && (
-                          <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white px-1">
-                            {safeWishlistCount}
-                          </span>
-                        )}
-                      </button>
-                    </nav>
-                  </div>
-                )}
+                <div className="divide-y divide-gray-100">
+                  <nav className="flex flex-col text-xs sm:text-[13px] font-semibold text-gray-800 uppercase tracking-wider">
+                    <Link
+                      to="/"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
+                    >
+                      <span>HOME</span>
+                      <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
+                    </Link>
+                    <Link
+                      to="/shop"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
+                    >
+                      <span>SHOP</span>
+                      <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
+                    </Link>
+                    <Link
+                      to="/contact"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between transition"
+                    >
+                      <span>CONTACT</span>
+                      <FiChevronRight className="w-3.5 h-3.5 text-gray-300" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setWishlistDrawerOpen(true);
+                      }}
+                      className="px-4 py-3.5 hover:bg-gray-50 flex items-center justify-between text-left transition"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FiHeart className="w-4 h-4 text-rose-500" />
+                        <span>WISHLIST</span>
+                      </div>
+                      {safeWishlistCount > 0 && (
+                        <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 text-[10px] font-bold text-white px-1">
+                          {safeWishlistCount}
+                        </span>
+                      )}
+                    </button>
+                  </nav>
+                </div>
               </div>
 
               {/* Bottom Footer: User login or dashboard */}
@@ -1370,14 +1049,7 @@ const Navbar = () => {
         initialView={authModalView}
       />
 
-      {/* 6. WOODMART STYLE SIDE CATEGORY DRAWER */}
-      <WoodmartCategoryDrawer
-        isOpen={woodmartDrawerOpen}
-        onClose={() => setWoodmartDrawerOpen(false)}
-        categories={buildCategoryTree(visibleCategories)}
-      />
-
-      {/* 7. WOODMART STYLE SIDE CART DRAWER */}
+      {/* 6. WOODMART STYLE SIDE CART DRAWER */}
       <SideCartDrawer
         isOpen={cartDrawerOpen}
         onClose={() => setCartDrawerOpen(false)}
