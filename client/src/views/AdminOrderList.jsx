@@ -1677,15 +1677,91 @@ const AdminOrderList = () => {
 
   const printHtmlDocument = (title, htmlMarkup) => {
     try {
+      const normalizedHtml = /^\s*<!doctype/i.test(String(htmlMarkup || ""))
+        ? String(htmlMarkup || "")
+        : `<!DOCTYPE html>${String(htmlMarkup || "")}`;
+
+      const waitForDocumentImages = (doc, maxWaitMs = 3000) => {
+        const images = Array.from(doc?.images || []);
+        if (images.length === 0) return Promise.resolve();
+
+        const imagePromises = images.map((img) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise((resolve) => {
+            const done = () => resolve();
+            img.addEventListener("load", done, { once: true });
+            img.addEventListener("error", done, { once: true });
+          });
+        });
+
+        return Promise.race([
+          Promise.all(imagePromises),
+          new Promise((resolve) => window.setTimeout(resolve, maxWaitMs)),
+        ]);
+      };
+
+      const isMobileBrowser =
+        typeof navigator !== "undefined" &&
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+          navigator.userAgent || "",
+        );
+
+      // On mobile browsers, a dedicated print window avoids hidden-iframe spooler hangs.
+      if (isMobileBrowser) {
+        const printWindow = window.open("", "_blank");
+        if (printWindow && printWindow.document) {
+          printWindow.document.open();
+          printWindow.document.write(normalizedHtml);
+          printWindow.document.close();
+
+          let printed = false;
+          const triggerMobilePrint = async () => {
+            if (printed) return;
+            printed = true;
+            try {
+              await waitForDocumentImages(printWindow.document);
+              printWindow.focus();
+              printWindow.print();
+            } catch (error) {
+              console.error("Mobile print error:", error);
+              toast.error("Print dialog could not be opened");
+            }
+          };
+
+          printWindow.addEventListener(
+            "afterprint",
+            () => {
+              window.setTimeout(() => {
+                try {
+                  printWindow.close();
+                } catch {
+                  // Ignore cross-window close errors
+                }
+              }, 300);
+            },
+            { once: true },
+          );
+
+          printWindow.onload = triggerMobilePrint;
+          window.setTimeout(triggerMobilePrint, 500);
+          return true;
+        }
+      }
+
+      const existingFrame = document.getElementById("admin-order-print-frame");
+      if (existingFrame) {
+        existingFrame.remove();
+      }
+
       const iframe = document.createElement("iframe");
+      iframe.id = "admin-order-print-frame";
       iframe.setAttribute("title", title || "print-preview");
       iframe.style.position = "fixed";
-      iframe.style.right = "0";
-      iframe.style.bottom = "0";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
+      iframe.style.left = "-9999px";
+      iframe.style.top = "-9999px";
+      iframe.style.width = "1px";
+      iframe.style.height = "1px";
       iframe.style.border = "0";
-      iframe.style.opacity = "0";
       iframe.style.pointerEvents = "none";
       document.body.appendChild(iframe);
 
@@ -1699,30 +1775,42 @@ const AdminOrderList = () => {
       }
 
       let hasPrinted = false;
+      let fallbackCleanupTimer = null;
       const cleanup = () => {
+        if (fallbackCleanupTimer) {
+          window.clearTimeout(fallbackCleanupTimer);
+          fallbackCleanupTimer = null;
+        }
         window.setTimeout(() => {
-          iframe.remove();
-        }, 800);
+          if (iframe.parentNode) {
+            iframe.remove();
+          }
+        }, 1000);
       };
-      const runPrint = () => {
+
+      frameWindow.addEventListener("afterprint", cleanup, { once: true });
+
+      const runPrint = async () => {
         if (hasPrinted) return;
         hasPrinted = true;
-        window.setTimeout(() => {
-          try {
-            frameWindow.focus();
-            frameWindow.print();
-          } catch (error) {
-            console.error("Print error:", error);
-            toast.error("Print dialog could not be opened");
-          } finally {
-            cleanup();
-          }
-        }, 250);
+        try {
+          await waitForDocumentImages(frameDocument);
+          await new Promise((resolve) => window.setTimeout(resolve, 150));
+          frameWindow.focus();
+          frameWindow.print();
+        } catch (error) {
+          console.error("Print error:", error);
+          toast.error("Print dialog could not be opened");
+          cleanup();
+          return;
+        }
+        // Keep iframe alive long enough for mobile/Bluetooth print spoolers if afterprint does not fire.
+        fallbackCleanupTimer = window.setTimeout(cleanup, 60000);
       };
 
       iframe.onload = runPrint;
       frameDocument.open();
-      frameDocument.write(`<!DOCTYPE html>${htmlMarkup}`);
+      frameDocument.write(normalizedHtml);
       frameDocument.close();
 
       window.setTimeout(runPrint, 900);
