@@ -39,11 +39,11 @@ const generateBarcodeSvgMarkup = (codeValue) => {
   try {
     JsBarcode(svg, codeValue, {
       format: "CODE128",
-      width: 1.5,
-      height: 38,
+      width: 1.25,
+      height: 32,
       displayValue: true,
-      fontSize: 11,
-      margin: 2,
+      fontSize: 10,
+      margin: 1,
       background: "#ffffff",
       lineColor: "#000000",
     });
@@ -77,14 +77,14 @@ function BarcodePreview({ item }) {
   }, [code]);
 
   return (
-    <div className="mx-auto w-full max-w-[240px] rounded-xl border border-slate-200 bg-white p-3 text-center shadow-2xs">
-      <p className="line-clamp-2 text-xs font-bold text-slate-900 leading-tight mb-1.5">
+    <div className="mx-auto w-full max-w-[240px] rounded-xl border border-black bg-white p-3 text-center shadow-2xs">
+      <p className="line-clamp-2 text-xs font-bold text-black leading-tight mb-1.5">
         {item?.title || "Product"}
       </p>
       <div className="flex justify-center overflow-hidden">
         <svg ref={svgRef} className="max-w-full h-auto" />
       </div>
-      <p className="mt-1 text-xs font-bold text-slate-900">
+      <p className="mt-1 text-xs font-bold text-black">
         Price: {formatPriceText(price)}
       </p>
     </div>
@@ -198,48 +198,52 @@ export default function BarcodePrintModal({
           <title>Product Barcodes</title>
           <style>
             @page {
-              size: A4;
-              margin: 8mm;
+              size: 58mm 297mm;
+              margin: 0;
             }
             * {
               box-sizing: border-box;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
             }
-            body {
-              margin: 0;
+            html, body {
+              width: 48mm;
+              max-width: 48mm;
+              margin: 0 auto;
               padding: 0;
               font-family: Arial, Helvetica, sans-serif;
               background: #fff;
-              color: #000;
+              color: #000 !important;
             }
             .grid {
               display: flex;
               flex-direction: column;
               align-items: center;
-              gap: 6px;
+              gap: 0;
+              width: 100%;
             }
             .label-card {
-              width: 220px;
-              max-width: 100%;
-              border: 1px dashed #cbd5e1;
-              border-radius: 4px;
-              padding: 8px 6px;
+              width: 48mm;
+              max-width: 48mm;
+              border-bottom: 1px dashed #000;
+              padding: 2mm 1mm;
               text-align: center;
               page-break-inside: avoid;
               break-inside: avoid;
               display: flex;
               flex-direction: column;
-              justify-content: space-between;
+              justify-content: center;
               align-items: center;
-              min-height: 96px;
             }
             .label-title {
-              font-size: 9.5px;
+              font-size: 9px;
               font-weight: 700;
               line-height: 1.2;
-              max-height: 23px;
+              max-height: 22px;
               overflow: hidden;
               word-break: break-word;
               margin-bottom: 2px;
+              color: #000;
             }
             .label-barcode {
               width: 100%;
@@ -250,15 +254,17 @@ export default function BarcodePrintModal({
             .label-barcode svg {
               max-width: 100%;
               height: auto;
+              display: block;
             }
             .label-price {
-              font-size: 10px;
+              font-size: 9.5px;
               font-weight: 700;
               margin-top: 2px;
+              color: #000;
             }
             @media print {
-              .label-card {
-                border-color: #e2e8f0;
+              .label-card:last-child {
+                border-bottom: none;
               }
             }
           </style>

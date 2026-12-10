@@ -101,6 +101,7 @@ const COURIER_STATUS_TO_ORDER_STATUS = {
   confirmed: "confirmed",
   pending: "pending",
   in_review: "confirmed",
+  hold: "processing",
   assigned: "processing",
   processing: "processing",
   picked: "processing",
@@ -112,8 +113,21 @@ const COURIER_STATUS_TO_ORDER_STATUS = {
   dispatched: "shipped",
   ready_for_delivery: "shipped",
   out_for_delivery: "shipped",
+  delivered_approval_pending: "shipped",
+  partial_delivered_approval_pending: "shipped",
+  cancelled_approval_pending: "shipped",
+  unknown_approval_pending: "shipped",
   delivered: "delivered",
+  partial_delivered: "delivered",
   returned: "returned",
+  partial_delivered_return_proccessing: "returned",
+  partial_delivered_return_processing: "returned",
+  partial_delivered_return_rider_assigned: "returned",
+  partial_delivered_return_received: "returned",
+  cancelled_return_proccessing: "returned",
+  cancelled_return_processing: "returned",
+  cancelled_return_rider_assigned: "returned",
+  cancelled_return_received: "returned",
   cancelled: "cancelled",
   failed: "cancelled",
 };
@@ -549,12 +563,27 @@ const joinBaseUrlWithPath = (baseUrl, path) => {
   const base = String(baseUrl || "")
     .trim()
     .replace(/\/+$/, "");
-  const suffix = String(path || "")
+  let suffix = String(path || "")
     .trim()
     .replace(/^\/+/, "");
   if (!base) return "";
   if (!suffix) return base;
-  return `${base}/${suffix}`;
+
+  try {
+    const parsedBase = new URL(base);
+    const basePath = parsedBase.pathname.replace(/^\/+|\/+$/g, "");
+    if (
+      basePath &&
+      (suffix.toLowerCase() === basePath.toLowerCase() ||
+        suffix.toLowerCase().startsWith(`${basePath.toLowerCase()}/`))
+    ) {
+      suffix = suffix.slice(basePath.length).replace(/^\/+/, "");
+    }
+  } catch {
+    // Fallback for non-URL base strings
+  }
+
+  return suffix ? `${base}/${suffix}` : base;
 };
 
 const resolveResponseCandidates = (payload = null) => {
@@ -602,6 +631,24 @@ const pickResponseValue = (payload, keys = []) => {
       ) {
         return candidate[key];
       }
+    }
+  }
+
+  return null;
+};
+
+const pickCourierStatusValue = (payload, keys = []) => {
+  const candidates = resolveResponseCandidates(payload);
+  const normalizedKeys = keys.map((key) => String(key || "").trim());
+
+  for (const candidate of candidates) {
+    for (const key of normalizedKeys) {
+      if (!key) continue;
+      const value = candidate[key];
+      if (value === undefined || value === null || value === "") continue;
+      // Steadfast wraps responses with HTTP-like numeric status (e.g. { status: 200, delivery_status: "in_review" }).
+      if (/^\d+$/.test(String(value).trim())) continue;
+      return value;
     }
   }
 
@@ -714,6 +761,10 @@ const buildCourierConsignmentPayload = (order = {}, courierConfig = {}) => {
   )
     .trim()
     .toLowerCase();
+  const baseProvider = String(courierConfig?.baseProvider || "")
+    .trim()
+    .toLowerCase();
+  const isSteadfast = providerName === "steadfast" || baseProvider === "steadfast";
   const fullShippingAddress = [
     shipping?.address,
     shipping?.subCity,
@@ -725,10 +776,12 @@ const buildCourierConsignmentPayload = (order = {}, courierConfig = {}) => {
     .filter(Boolean)
     .join(", ");
 
-  if (providerName === "steadfast") {
+  if (isSteadfast) {
     const invoice = String(
       order?.orderNumber || generateFallbackConsignmentId(order),
-    ).trim();
+    )
+      .trim()
+      .slice(0, 100);
     const itemDescription = items
       .map((item) =>
         String(item?.product?.title || item?.title || "Product").trim(),
@@ -738,18 +791,25 @@ const buildCourierConsignmentPayload = (order = {}, courierConfig = {}) => {
 
     return {
       invoice,
-      recipient_name: customerName || "Customer",
-      recipient_phone: String(shipping?.phone || "").trim(),
-      recipient_address:
-        fullShippingAddress || String(shipping?.address || "").trim(),
+      recipient_name: (customerName || "Customer").slice(0, 100),
+      recipient_phone: String(shipping?.phone || "")
+        .trim()
+        .slice(0, 40),
+      recipient_address: (
+        fullShippingAddress || String(shipping?.address || "").trim()
+      ).slice(0, 490),
       district: String(shipping?.district || shipping?.subCity || "").trim(),
       delivery_type: 0,
       recipient_email: String(shipping?.email || "").trim(),
       alternative_phone: String(
         shipping?.alternativePhone || shipping?.altPhone || "",
-      ).trim(),
+      )
+        .trim()
+        .slice(0, 40),
       cod_amount: collection.amountToCollect,
-      note: String(order?.adminNotes || "").trim(),
+      note: String(order?.adminNotes || "")
+        .trim()
+        .slice(0, 480),
       item_description: itemDescription,
     };
   }
@@ -831,11 +891,13 @@ const parseConsignmentResponse = (payload = {}) => {
   ).trim();
 
   const status = normalizeCourierStatusLabel(
-    pickResponseValue(payload, [
-      "status",
-      "state",
+    pickCourierStatusValue(payload, [
+      "deliveryStatus",
+      "delivery_status",
       "currentStatus",
       "current_status",
+      "status",
+      "state",
     ]),
     "created",
   );
@@ -863,12 +925,12 @@ const parseTrackingResponse = (payload = {}) => {
   ).trim();
 
   const status = normalizeCourierStatusLabel(
-    pickResponseValue(payload, [
-      "status",
-      "currentStatus",
-      "current_status",
+    pickCourierStatusValue(payload, [
       "deliveryStatus",
       "delivery_status",
+      "currentStatus",
+      "current_status",
+      "status",
       "state",
     ]),
     "",
@@ -1589,10 +1651,12 @@ const isCashOnDeliveryOrder = (order = {}) => {
 
   const hasExplicitCodSignal =
     paymentCategory === "cash_on_delivery" || providerType === "cod";
+  const isKnownGateway = LEGACY_GATEWAY_CHANNELS.has(providerType);
   const hasExplicitNonCodSignal =
-    paymentCategory === "online" || (providerType && providerType !== "cod");
+    !isCashOnDeliveryValue(paymentLookup) &&
+    (paymentCategory === "online" || (providerType && providerType !== "cod"));
 
-  if (hasExplicitNonCodSignal) {
+  if (isKnownGateway || hasExplicitNonCodSignal) {
     return false;
   }
 
@@ -4271,6 +4335,187 @@ const generateCourierConsignment = async (req, res) => {
   }
 };
 
+const handleCourierWebhook = async (req, res) => {
+  try {
+    if (req.method === "GET") {
+      return res.json({
+        success: true,
+        message: "Courier webhook endpoint is active",
+      });
+    }
+
+    const payload =
+      req.body && typeof req.body === "object" ? req.body : {};
+    const providerParam = String(req.params?.provider || "")
+      .trim()
+      .toLowerCase();
+
+    const consignmentId = String(
+      pickResponseValue(payload, [
+        "consignment_id",
+        "consignmentId",
+        "consignment_no",
+        "consignmentNo",
+      ]) || "",
+    ).trim();
+    const trackingNumber = String(
+      pickResponseValue(payload, [
+        "tracking_code",
+        "trackingCode",
+        "tracking_number",
+        "trackingNumber",
+      ]) || "",
+    ).trim();
+    const invoice = String(
+      pickResponseValue(payload, ["invoice", "orderNumber", "order_number"]) ||
+        "",
+    ).trim();
+
+    if (!consignmentId && !trackingNumber && !invoice) {
+      return res.status(400).json({
+        status: "error",
+        message: "Missing consignment_id, tracking_code, or invoice",
+      });
+    }
+
+    // Optional Bearer token check if admin configured apiToken and sender included Authorization header.
+    const courierConfig = providerParam
+      ? await getCourierSettingsByKey(providerParam)
+      : await getPrimaryAdminCourierSettings();
+    const authHeader = String(req.headers?.authorization || "").trim();
+    if (courierConfig?.apiToken && authHeader) {
+      const incomingToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+      if (incomingToken && incomingToken !== courierConfig.apiToken) {
+        return res.status(401).json({
+          status: "error",
+          message: "Unauthorized webhook token",
+        });
+      }
+    }
+
+    const lookupOr = [];
+    if (consignmentId) {
+      lookupOr.push({ "shippingMeta.courier.consignmentId": consignmentId });
+    }
+    if (trackingNumber) {
+      lookupOr.push({ "shippingMeta.courier.trackingNumber": trackingNumber });
+    }
+    if (invoice) {
+      lookupOr.push({ orderNumber: invoice });
+    }
+
+    const order = await Order.findOne({ $or: lookupOr });
+    if (!order) {
+      return res.status(404).json({
+        status: "error",
+        message: "Order not found for webhook payload",
+      });
+    }
+
+    const currentCourier = getOrderCourierMeta(order);
+    const parsedStatus = normalizeCourierStatusLabel(
+      pickCourierStatusValue(payload, [
+        "delivery_status",
+        "deliveryStatus",
+        "status",
+        "current_status",
+        "currentStatus",
+        "state",
+      ]),
+      "",
+    );
+    const trackingMessage = String(
+      pickResponseValue(payload, [
+        "tracking_message",
+        "trackingMessage",
+        "note",
+        "message",
+      ]) || "",
+    ).trim();
+    const updatedAtRaw = pickResponseValue(payload, [
+      "updated_at",
+      "updatedAt",
+      "time",
+    ]);
+
+    const existingEvents = Array.isArray(currentCourier.events)
+      ? [...currentCourier.events]
+      : [];
+    if (parsedStatus || trackingMessage) {
+      existingEvents.unshift({
+        status: parsedStatus || currentCourier.status || "updated",
+        note: trackingMessage || `Webhook update: ${parsedStatus}`,
+        time: updatedAtRaw ? new Date(updatedAtRaw) : new Date(),
+        location: "",
+      });
+    }
+
+    setOrderCourierMeta(order, {
+      providerKey:
+        currentCourier.providerKey ||
+        providerParam ||
+        courierConfig?.courierKey ||
+        "",
+      providerName:
+        currentCourier.providerName ||
+        courierConfig?.providerName ||
+        "Courier",
+      consignmentId: currentCourier.consignmentId || consignmentId,
+      trackingNumber: currentCourier.trackingNumber || trackingNumber,
+      status: parsedStatus || currentCourier.status || "",
+      events: existingEvents.slice(0, 30),
+      syncedFromApi: true,
+      generatedBy: currentCourier.generatedBy || "api",
+      lastSyncedAt: new Date(),
+      note: trackingMessage || "Status updated via courier webhook",
+    });
+
+    const previousStatus = normalizeOrderStatus(order.orderStatus);
+    const nextOrderStatus = mapCourierStatusToOrderStatus(parsedStatus);
+
+    let statusChanged = false;
+    if (
+      nextOrderStatus &&
+      nextOrderStatus !== previousStatus &&
+      canTransitionOrderStatus(previousStatus, nextOrderStatus)
+    ) {
+      order.orderStatus = nextOrderStatus;
+      syncStoredPaymentStatusForLifecycle(order, nextOrderStatus);
+      appendOrderStatusTimelineEntry({
+        order,
+        status: nextOrderStatus,
+        note:
+          trackingMessage ||
+          `Status updated via courier webhook (${parsedStatus})`,
+        user: null,
+      });
+      statusChanged = true;
+    }
+
+    await order.save();
+
+    if (statusChanged) {
+      await Promise.allSettled([
+        notifyOrderStatusUpdated(order, previousStatus, nextOrderStatus),
+      ]);
+    }
+
+    return res.json({
+      status: "success",
+      message: "Webhook received successfully",
+      orderNumber: order.orderNumber,
+      orderStatus: order.orderStatus,
+      courierStatus: parsedStatus || currentCourier.status,
+    });
+  } catch (error) {
+    console.error("Courier webhook error:", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Server error while processing courier webhook",
+    });
+  }
+};
+
 const syncCourierTracking = async (req, res) => {
   try {
     if (!isAdminUser(req.user)) {
@@ -6086,6 +6331,7 @@ module.exports = {
   updatePaymentStatus,
   handleGatewayPaymentCallback,
   generateCourierConsignment,
+  handleCourierWebhook,
   syncCourierTracking,
   getCourierLabel,
   cancelOrder,

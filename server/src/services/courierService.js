@@ -3,7 +3,7 @@ const COURIER_PROVIDER_DEFINITIONS = {
     label: "Steadfast",
     defaultBaseUrl: "https://portal.packzy.com",
     defaultConsignmentPath: "/api/v1/create_order",
-    trackingPath: "/api/v1/status_by_cid",
+    defaultTrackingPath: "/api/v1/status_by_cid/{id}",
     pingPath: "/api/v1/ping",
   },
   pathao: {
@@ -59,7 +59,10 @@ const normalizeCourierConfig = (value = {}, providerMeta = {}) => {
       value?.consignmentPath || meta.defaultConsignmentPath || "/consignments",
     ),
     trackingPath: safeString(
-      value?.trackingPath || meta.defaultTrackingPath || "/track",
+      value?.trackingPath ||
+        meta.defaultTrackingPath ||
+        meta.trackingPath ||
+        "/track",
     ),
     labelPath: safeString(value?.labelPath || meta.defaultLabelPath || "/label"),
     pingPath: safeString(value?.pingPath || meta.pingPath || "/api/v1/ping"),

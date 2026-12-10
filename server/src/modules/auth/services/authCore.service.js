@@ -2062,12 +2062,27 @@ const joinCourierUrl = (baseUrl, suffix) => {
   const base = String(baseUrl || "")
     .trim()
     .replace(/\/+$/, "");
-  const part = String(suffix || "")
+  let part = String(suffix || "")
     .trim()
     .replace(/^\/+/, "");
   if (!base) return "";
   if (!part) return base;
-  return `${base}/${part}`;
+
+  try {
+    const parsedBase = new URL(base);
+    const basePath = parsedBase.pathname.replace(/^\/+|\/+$/g, "");
+    if (
+      basePath &&
+      (part.toLowerCase() === basePath.toLowerCase() ||
+        part.toLowerCase().startsWith(`${basePath.toLowerCase()}/`))
+    ) {
+      part = part.slice(basePath.length).replace(/^\/+/, "");
+    }
+  } catch {
+    // Fallback for non-URL base strings
+  }
+
+  return part ? `${base}/${part}` : base;
 };
 
 const testCourierConnection = async (req, res) => {

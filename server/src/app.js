@@ -92,7 +92,7 @@ const resolveCorsOrigin = (origin) => {
 };
 
 const GATEWAY_CALLBACK_PATH_PATTERN =
-  /^\/api\/orders\/payments\/[^/]+\/callback$/i;
+  /^\/api\/orders\/(?:payments\/[^/]+\/callback|courier\/(?:[^/]+\/)?webhook)$/i;
 
 const baseCorsOptions = {
   credentials: true,

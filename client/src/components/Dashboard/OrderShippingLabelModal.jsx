@@ -183,26 +183,25 @@ export default function OrderShippingLabelModal({
           <meta charset="utf-8" />
           <title>Invoice Label - ${escapeHtml(labelData.orderNumber)}</title>
           <style>
-            @page { size: auto; margin: 6mm; }
+            @page { size: 58mm 115mm; margin: 0; }
             * {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
             html, body {
-              margin: 0;
-              padding: 0;
+              width: 48mm;
+              max-width: 48mm;
+              margin: 0 auto;
+              padding: 1.5mm 0;
               font-family: Arial, Helvetica, sans-serif;
-              color: #0f172a;
+              color: #000 !important;
               background: #fff;
             }
             .label-card {
-              width: 360px;
-              max-width: 100%;
-              margin: 0 auto;
-              border: 1.5px solid #cbd5e1;
-              border-radius: 8px;
-              padding: 11px 13px;
+              width: 100%;
+              margin: 0;
+              padding: 0 1px;
               background: #fff;
               break-inside: avoid;
               page-break-inside: avoid;
@@ -211,64 +210,64 @@ export default function OrderShippingLabelModal({
               display: flex;
               justify-content: space-between;
               align-items: center;
-              gap: 10px;
-              padding-bottom: 8px;
-              border-bottom: 2px solid #0f172a;
-              margin-bottom: 8px;
+              gap: 4px;
+              padding-bottom: 5px;
+              border-bottom: 1.5px solid #000;
+              margin-bottom: 5px;
             }
             .brand-logo {
-              height: 46px;
-              max-width: 190px;
+              height: 24px;
+              max-width: 72px;
               object-fit: contain;
               display: block;
+              filter: grayscale(100%) contrast(200%);
             }
             .brand-name {
-              font-size: 18px;
+              font-size: 12px;
               font-weight: 800;
             }
             .inv-meta {
               text-align: right;
-              line-height: 1.3;
+              line-height: 1.2;
             }
             .inv-tag {
               display: inline-block;
-              background: #0f172a;
+              background: #000;
               color: #fff;
-              font-size: 9px;
+              font-size: 7.5px;
               font-weight: 800;
-              letter-spacing: 0.8px;
-              padding: 2px 6px;
-              border-radius: 3px;
+              letter-spacing: 0.5px;
+              padding: 1.5px 4px;
+              border-radius: 2px;
               margin-bottom: 2px;
             }
             .inv-no {
-              font-size: 12px;
+              font-size: 10px;
               font-weight: 800;
             }
             .inv-date {
-              font-size: 10px;
-              color: #475569;
+              font-size: 8px;
+              color: #000;
             }
             .top-grid {
               display: flex;
-              gap: 10px;
+              flex-direction: column;
               align-items: center;
-              margin-bottom: 8px;
+              gap: 5px;
+              margin-bottom: 5px;
             }
             .qr-wrap {
-              width: 92px;
-              flex-shrink: 0;
               display: flex;
               flex-direction: column;
               align-items: center;
               gap: 2px;
             }
             .qr-box {
-              width: 92px;
-              height: 92px;
-              border: 1px solid #cbd5e1;
-              border-radius: 5px;
-              padding: 3px;
+              width: 68px;
+              height: 68px;
+              border: 1px solid #000;
+              border-radius: 3px;
+              padding: 2px;
               display: flex;
               align-items: center;
               justify-content: center;
@@ -279,104 +278,111 @@ export default function OrderShippingLabelModal({
               display: block;
             }
             .qr-cap {
-              font-size: 8px;
+              font-size: 7.5px;
               font-weight: 700;
-              letter-spacing: 0.6px;
-              color: #64748b;
+              letter-spacing: 0.5px;
+              color: #000;
               text-transform: uppercase;
             }
             .meta-box {
-              flex: 1;
-              background: #f8fafc;
-              border: 1px solid #e2e8f0;
-              border-radius: 6px;
-              padding: 7px 9px;
-              font-size: 10.5px;
-              line-height: 1.5;
+              width: 100%;
+              background: #fff;
+              border: 1px solid #000;
+              border-radius: 3px;
+              padding: 4px 5px;
+              font-size: 8.5px;
+              line-height: 1.35;
             }
             .meta-row {
               display: flex;
               justify-content: space-between;
-              gap: 6px;
+              gap: 4px;
             }
             .meta-k {
-              color: #64748b;
+              color: #000;
               font-weight: 600;
+              flex-shrink: 0;
             }
             .meta-v {
-              color: #0f172a;
+              color: #000;
               font-weight: 700;
               text-align: right;
+              word-break: break-word;
             }
             .client-box {
-              border: 1px solid #e2e8f0;
-              border-left: 3px solid #0f172a;
-              border-radius: 5px;
-              padding: 6px 9px;
-              margin-bottom: 8px;
-              line-height: 1.35;
+              width: 100%;
+              border: 1px solid #000;
+              border-left: 2.5px solid #000;
+              border-radius: 3px;
+              padding: 4px 5px;
+              margin-bottom: 5px;
+              line-height: 1.3;
+              word-break: break-word;
             }
             .sec-label {
-              font-size: 9px;
+              font-size: 7.5px;
               font-weight: 800;
-              letter-spacing: 0.7px;
+              letter-spacing: 0.5px;
               text-transform: uppercase;
-              color: #64748b;
-              margin-bottom: 2px;
+              color: #000;
+              margin-bottom: 1px;
             }
             .client-name {
-              font-size: 12.5px;
+              font-size: 9.5px;
               font-weight: 700;
             }
             .client-addr {
-              font-size: 10.5px;
-              color: #334155;
+              font-size: 8.5px;
+              color: #000;
             }
             .totals-box {
-              background: #f8fafc;
-              border: 1px solid #cbd5e1;
-              border-radius: 6px;
-              padding: 6px 9px;
-              margin-bottom: 7px;
-              font-size: 10.5px;
+              width: 100%;
+              background: #fff;
+              border: 1px solid #000;
+              border-radius: 3px;
+              padding: 4px 5px;
+              margin-bottom: 5px;
+              font-size: 8.5px;
             }
             .tot-row {
               display: flex;
               justify-content: space-between;
               margin-bottom: 2px;
-              color: #334155;
+              color: #000;
             }
             .tot-final {
-              border-top: 1.5px solid #0f172a;
-              margin-top: 4px;
-              padding-top: 5px;
+              border-top: 1.5px solid #000;
+              margin-top: 3px;
+              padding-top: 3px;
               display: flex;
               justify-content: space-between;
               align-items: center;
-              font-size: 13px;
+              font-size: 10.5px;
               font-weight: 800;
-              color: #0f172a;
+              color: #000;
             }
             .pay-pill {
-              background: #0f172a;
+              background: #000;
               color: #fff;
-              font-size: 9.5px;
+              font-size: 7.5px;
               font-weight: 800;
-              padding: 1px 6px;
-              border-radius: 3px;
-              margin-left: 5px;
+              padding: 1px 4px;
+              border-radius: 2px;
+              margin-left: 3px;
             }
             .footer {
-              border-top: 1px dashed #cbd5e1;
-              padding-top: 6px;
+              border-top: 1px dashed #000;
+              padding-top: 4px;
               display: flex;
-              justify-content: space-between;
-              font-size: 9.5px;
-              color: #64748b;
+              flex-direction: column;
+              align-items: center;
+              text-align: center;
+              gap: 1px;
+              font-size: 8px;
+              color: #000;
             }
             @media print {
-              body { padding: 0; }
-              .label-card { border: 1px solid #94a3b8; }
+              html, body { padding: 1.5mm 0; }
             }
           </style>
         </head>
@@ -485,9 +491,9 @@ export default function OrderShippingLabelModal({
 
         {/* Invoice Label Preview */}
         <div className="p-4 bg-slate-100 flex justify-center max-h-[82vh] overflow-y-auto">
-          <div className="w-full max-w-[380px] bg-white border border-slate-300 rounded-lg p-3.5 shadow-sm text-slate-900">
+          <div className="w-full max-w-[380px] bg-white border border-black rounded-lg p-3.5 shadow-sm text-black">
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 pb-2.5 mb-2.5 border-b-2 border-slate-900">
+            <div className="flex items-center justify-between gap-3 pb-2.5 mb-2.5 border-b-2 border-black">
               <div className="flex items-center min-w-0">
                 {labelData.brandLogo ? (
                   <img
@@ -497,20 +503,20 @@ export default function OrderShippingLabelModal({
                     className="object-contain block"
                   />
                 ) : (
-                  <span className="text-lg font-extrabold tracking-tight truncate">
+                  <span className="text-lg font-extrabold tracking-tight truncate text-black">
                     {labelData.brandName}
                   </span>
                 )}
               </div>
               <div className="text-right leading-snug shrink-0">
-                <span className="inline-block bg-slate-900 text-white text-[9px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded mb-0.5">
+                <span className="inline-block bg-black text-white text-[9px] font-extrabold tracking-wider uppercase px-1.5 py-0.5 rounded mb-0.5">
                   Invoice Label
                 </span>
-                <p className="text-xs font-extrabold text-slate-900">
+                <p className="text-xs font-extrabold text-black">
                   #{labelData.orderNumber}
                 </p>
                 {labelData.issueDate ? (
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[10px] font-semibold text-black">
                     {labelData.issueDate}
                   </p>
                 ) : null}
@@ -525,7 +531,7 @@ export default function OrderShippingLabelModal({
               >
                 <div
                   style={{ width: 92, height: 92 }}
-                  className="border border-slate-300 rounded-md p-1 flex items-center justify-center bg-white"
+                  className="border border-black rounded-md p-1 flex items-center justify-center bg-white"
                 >
                   {qrDataUrl ? (
                     <img
@@ -535,49 +541,49 @@ export default function OrderShippingLabelModal({
                       className="object-contain block"
                     />
                   ) : (
-                    <span className="text-[10px] text-slate-400">QR...</span>
+                    <span className="text-[10px] text-black">QR...</span>
                   )}
                 </div>
-                <span className="text-[8px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="text-[8px] font-bold uppercase tracking-wider text-black">
                   Scan to Track
                 </span>
               </div>
 
-              <div className="flex-1 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-2 text-[10.5px] space-y-1 min-w-0">
+              <div className="flex-1 bg-white border border-black rounded-md px-2.5 py-2 text-[10.5px] space-y-1 min-w-0 text-black">
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500 font-semibold">Payment:</span>
-                  <span className="font-bold text-slate-900 text-right truncate">
+                  <span className="text-black font-semibold">Payment:</span>
+                  <span className="font-bold text-black text-right truncate">
                     {labelData.paymentMethodText}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500 font-semibold">Status:</span>
-                  <span className="font-bold text-slate-900 text-right">
+                  <span className="text-black font-semibold">Status:</span>
+                  <span className="font-bold text-black text-right">
                     {labelData.orderStatus}
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-500 font-semibold">Items:</span>
-                  <span className="font-bold text-slate-900 text-right">
+                  <span className="text-black font-semibold">Items:</span>
+                  <span className="font-bold text-black text-right">
                     {labelData.totalQty} pcs
                   </span>
                 </div>
                 {labelData.brandPhone ? (
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500 font-semibold">
+                    <span className="text-black font-semibold">
                       Support:
                     </span>
-                    <span className="font-bold text-slate-900 text-right">
+                    <span className="font-bold text-black text-right">
                       {labelData.brandPhone}
                     </span>
                   </div>
                 ) : null}
                 {labelData.courierInfo ? (
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500 font-semibold">
+                    <span className="text-black font-semibold">
                       Courier:
                     </span>
-                    <span className="font-bold text-slate-900 text-right truncate">
+                    <span className="font-bold text-black text-right truncate">
                       {labelData.courierInfo}
                     </span>
                   </div>
@@ -586,33 +592,33 @@ export default function OrderShippingLabelModal({
             </div>
 
             {/* Client / Ship To */}
-            <div className="border border-slate-200 border-l-[3px] border-l-slate-900 rounded-md px-2.5 py-2 mb-2.5 leading-snug">
-              <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5">
+            <div className="border border-black border-l-[3px] border-l-black rounded-md px-2.5 py-2 mb-2.5 leading-snug text-black">
+              <p className="text-[9px] font-extrabold uppercase tracking-wider text-black mb-0.5">
                 Bill / Ship To
               </p>
-              <p className="text-xs font-bold text-slate-900">
+              <p className="text-xs font-bold text-black">
                 {labelData.custName} · {labelData.custPhone}
               </p>
-              <p className="text-[10.5px] text-slate-600 mt-0.5">
+              <p className="text-[10.5px] font-medium text-black mt-0.5">
                 {labelData.fullAddress || "N/A"}
               </p>
             </div>
 
             {/* Invoice Totals */}
-            <div className="bg-slate-50 border border-slate-300 rounded-md px-2.5 py-2 mb-2 text-[10.5px] space-y-1">
-              <div className="flex justify-between text-slate-600">
+            <div className="bg-white border border-black rounded-md px-2.5 py-2 mb-2 text-[10.5px] space-y-1 text-black">
+              <div className="flex justify-between text-black">
                 <span>Subtotal</span>
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-black">
                   ৳{formatMoney(labelData.subtotal)}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-black">
                 <span>Delivery</span>
                 <span
                   className={
                     labelData.shippingFee > 0
-                      ? "font-semibold text-slate-900"
-                      : "font-bold text-emerald-600"
+                      ? "font-semibold text-black"
+                      : "font-bold text-black"
                   }
                 >
                   {labelData.shippingFee > 0
@@ -621,17 +627,17 @@ export default function OrderShippingLabelModal({
                 </span>
               </div>
               {labelData.discount > 0 ? (
-                <div className="flex justify-between text-emerald-600">
+                <div className="flex justify-between text-black">
                   <span>Discount</span>
-                  <span className="font-semibold">
+                  <span className="font-semibold text-black">
                     -৳{formatMoney(labelData.discount)}
                   </span>
                 </div>
               ) : null}
-              <div className="border-t-[1.5px] border-slate-900 pt-1.5 mt-1 flex justify-between items-center text-xs font-extrabold text-slate-900">
+              <div className="border-t-[1.5px] border-black pt-1.5 mt-1 flex justify-between items-center text-xs font-extrabold text-black">
                 <span className="flex items-center gap-1.5">
                   Total
-                  <span className="bg-slate-900 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded">
+                  <span className="bg-black text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded">
                     {labelData.paymentBadge}
                   </span>
                 </span>
@@ -640,7 +646,7 @@ export default function OrderShippingLabelModal({
             </div>
 
             {/* Footer */}
-            <div className="border-t border-dashed border-slate-300 pt-1.5 flex items-center justify-between text-[9.5px] text-slate-500">
+            <div className="border-t border-dashed border-black pt-1.5 flex items-center justify-between text-[9.5px] font-medium text-black">
               <span>{labelData.siteUrlCompact || labelData.brandName}</span>
               <span>Thank you for shopping!</span>
             </div>

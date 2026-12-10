@@ -18,6 +18,7 @@ const {
   trackOrder, // NEW
   searchOrders, // NEW
   generateCourierConsignment,
+  handleCourierWebhook,
   handleGatewayPaymentCallback,
   syncCourierTracking,
   getCourierLabel,
@@ -34,6 +35,10 @@ const router = express.Router();
 router.post("/guest-checkout", guestCheckout);
 router.get("/payments/:provider/callback", handleGatewayPaymentCallback);
 router.post("/payments/:provider/callback", handleGatewayPaymentCallback);
+router.get("/courier/webhook", handleCourierWebhook);
+router.post("/courier/webhook", handleCourierWebhook);
+router.get("/courier/:provider/webhook", handleCourierWebhook);
+router.post("/courier/:provider/webhook", handleCourierWebhook);
 router.get("/track/:orderNumber", trackOrder); // NEW - Public tracking
 router.patch("/track/:orderNumber/cancel", cancelTrackedOrder);
 router.post("/track/:orderNumber/return", submitReturnRequest);

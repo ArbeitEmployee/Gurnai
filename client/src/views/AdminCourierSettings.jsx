@@ -41,7 +41,7 @@ const COURIER_PROVIDER_DEFINITIONS = {
     label: "Steadfast",
     defaultBaseUrl: "https://portal.packzy.com",
     defaultConsignmentPath: "/api/v1/create_order",
-    defaultTrackingPath: "/api/v1/status_by_cid",
+    defaultTrackingPath: "/api/v1/status_by_cid/{id}",
     pingPath: "/api/v1/ping",
   },
   pathao: {
@@ -1026,6 +1026,28 @@ const label =
                 </span>
               </p>
             )}
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-slate-700">Webhook URL: </span>
+                <span className="font-mono break-all text-slate-800">
+                  {`${baseUrl || ""}/orders/courier/${activeProviderKey}/webhook`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const webhookUrl = `${baseUrl || ""}/orders/courier/${activeProviderKey}/webhook`;
+                  if (navigator?.clipboard?.writeText) {
+                    navigator.clipboard.writeText(webhookUrl);
+                    toast.success("Webhook URL copied");
+                  }
+                }}
+                className="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-slate-900 cursor-pointer"
+              >
+                Copy
+              </button>
+            </div>
           </div>
 
           {/* Test Connection & Save Footer */}

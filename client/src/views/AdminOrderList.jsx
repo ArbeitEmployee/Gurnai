@@ -281,12 +281,23 @@ const AdminOrderList = () => {
       .toLowerCase();
     const providerType = getPaymentProviderType(order);
     const paymentLookup = `${order?.paymentMethod || ""} ${order?.paymentDetails?.method || ""}`;
+    const hasCodText = /\bcod\b|cash[\s_-]*on[\s_-]*delivery/i.test(
+      paymentLookup,
+    );
+    const isKnownGateway = [
+      "stripe",
+      "paypal",
+      "sslcommerz",
+      "bkash",
+      "nagad",
+    ].includes(providerType);
     const hasExplicitCodSignal =
       paymentCategory === "cash_on_delivery" || providerType === "cod";
     const hasExplicitNonCodSignal =
-      paymentCategory === "online" || (providerType && providerType !== "cod");
+      !hasCodText &&
+      (paymentCategory === "online" || (providerType && providerType !== "cod"));
 
-    if (hasExplicitNonCodSignal) {
+    if (isKnownGateway || hasExplicitNonCodSignal) {
       return false;
     }
 
@@ -294,7 +305,7 @@ const AdminOrderList = () => {
       return true;
     }
 
-    return /\bcod\b|cash[\s_-]*on[\s_-]*delivery/i.test(paymentLookup);
+    return hasCodText;
   };
 
   const isGatewayPaymentOrder = (order) =>
@@ -384,25 +395,36 @@ const AdminOrderList = () => {
     };
   };
 
-  const canCreateCourierConsignment = (order = {}) => {
-    if (!order || hasCourierAssignment(order)) return false;
+  const getCourierDispatchBlockReason = (order = {}) => {
+    if (!order || !order._id) {
+      return "Order details are missing";
+    }
+    if (hasCourierAssignment(order)) {
+      return "This order already has a courier consignment assigned";
+    }
     const normalizedOrderStatus = String(order?.orderStatus || "")
       .trim()
       .toLowerCase();
     if (["cancelled", "returned"].includes(normalizedOrderStatus)) {
-      return false;
+      return "Cancelled or returned orders cannot be dispatched to a courier";
     }
 
     if (isCashOnDeliveryOrder(order)) {
-      return true;
+      return "";
     }
 
-    return (
-      String(order?.paymentStatus || "")
-        .trim()
-        .toLowerCase() === "completed"
-    );
+    const paymentStatus = String(order?.paymentStatus || "")
+      .trim()
+      .toLowerCase();
+    if (paymentStatus !== "completed") {
+      return "This prepaid order must be marked as Paid before dispatching to a courier";
+    }
+
+    return "";
   };
+
+  const canCreateCourierConsignment = (order = {}) =>
+    !getCourierDispatchBlockReason(order);
 
   const resolveCourierProviderKeyForOrder = (order = selectedOrder) => {
     const currentCourier = order?.courier || {};
@@ -1459,6 +1481,7 @@ const AdminOrderList = () => {
 
   const openDispatchCourierModal = (order) => {
     setOpenActionMenuId("");
+    setCourierActionMessage("");
     setCourierModalOrder(order);
     setDispatchCourierKey(resolveCourierProviderKeyForOrder(order));
     setShowCourierModal(true);
@@ -1514,8 +1537,10 @@ const AdminOrderList = () => {
       return;
     }
 
-    if (!canCreateCourierConsignment(order)) {
-      toast.error("This order cannot be dispatched to a courier");
+    const blockReason = getCourierDispatchBlockReason(order);
+    if (blockReason) {
+      setCourierActionMessage(blockReason);
+      toast.error(blockReason);
       return;
     }
 
@@ -5099,6 +5124,40 @@ const AdminOrderList = () => {
               )}
             </div>
 
+            {(() => {
+              const dispatchBlockReason =
+                getCourierDispatchBlockReason(courierModalOrder);
+              if (!dispatchBlockReason) return null;
+              return (
+                <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-2">
+                  <p className="font-medium">{dispatchBlockReason}</p>
+                  {!isCashOnDeliveryOrder(courierModalOrder) &&
+                  String(courierModalOrder?.paymentStatus || "")
+                    .trim()
+                    .toLowerCase() !== "completed" &&
+                  canManuallyManagePayment(courierModalOrder) ? (
+                    <button
+                      type="button"
+                      disabled={isPaymentStatusUpdating}
+                      onClick={async () => {
+                        await handleMarkPaidQuick(courierModalOrder);
+                        setCourierModalOrder((prev) =>
+                          prev?._id === courierModalOrder._id
+                            ? { ...prev, paymentStatus: "completed" }
+                            : prev,
+                        );
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition disabled:opacity-50"
+                    >
+                      {isPaymentStatusUpdating
+                        ? "Updating..."
+                        : "Mark Order as Paid"}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })()}
+
             {courierActionMessage ? (
               <p className="mt-3 text-xs text-red-600 bg-red-50 rounded-xl px-3 py-2 border border-red-100">
                 {courierActionMessage}
@@ -5121,7 +5180,8 @@ const AdminOrderList = () => {
                 }
                 disabled={
                   courierAction === "generate" ||
-                  activeCourierProviders.length === 0
+                  activeCourierProviders.length === 0 ||
+                  !canCreateCourierConsignment(courierModalOrder)
                 }
                 className="px-5 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-md shadow-emerald-600/20 transition disabled:opacity-50 inline-flex items-center gap-2"
               >
