@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Product = require("../../../models/Product.js");
 const Category = require("../../../models/Category.js");
 const ProductImage = require("../../../models/ProductImage");
@@ -19,6 +20,10 @@ const {
   assertVendorCanUploadProducts,
   incrementVendorUploadCount,
 } = require("../../../utils/subscriptionUtils");
+const {
+  buildUniqueProductSlug,
+  buildProductIdentifierQuery,
+} = require("../../../utils/slugUtils");
 
 const PRODUCT_UPLOAD_OPTIONS = {
   folder: "ecommerce/products",
@@ -1400,20 +1405,17 @@ const getHomeCatalog = async (_req, res) => {
 
 const getProduct = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { cleanId: id, isObjectId, slugQuery, query } =
+      buildProductIdentifierQuery(req.params.id);
 
     // If the identifier is a route keyword, return 404
     const routeKeywords = ["suggestions", "search", "public"];
-    if (routeKeywords.includes(id)) {
+    if (routeKeywords.includes(id.toLowerCase())) {
       return res.status(404).json({
         success: false,
         message: "Product not found",
       });
     }
-
-    // Determine query: by MongoDB ObjectId or by slug
-    const isObjectId = Boolean(id && id.match(/^[0-9a-fA-F]{24}$/));
-    const query = isObjectId ? { _id: id } : { slug: id.toLowerCase().trim() };
 
     let product = await Product.findOne(query)
       .populate("category", "name")
@@ -1431,7 +1433,7 @@ const getProduct = async (req, res) => {
 
     // Fallback: if not found by ObjectId, try finding by slug
     if (!product && isObjectId) {
-      product = await Product.findOne({ slug: id.toLowerCase().trim() })
+      product = await Product.findOne(slugQuery)
         .populate("category", "name")
         .populate("vendor", PUBLIC_VENDOR_POPULATE_FIELDS)
         .populate({
@@ -1453,8 +1455,12 @@ const getProduct = async (req, res) => {
       });
     }
 
+    const isPublicRequest =
+      req.baseUrl.includes("public") ||
+      String(req.path || "").startsWith("/public");
+
     if (
-      req.baseUrl.includes("public") &&
+      isPublicRequest &&
       (!product.isActive ||
         String(product.publicationStatus || "published") !== "published" ||
         !["approved", undefined, null].includes(product.approvalStatus) ||
@@ -1470,7 +1476,7 @@ const getProduct = async (req, res) => {
     if (Array.isArray(product.groupedProducts) && product.groupedProducts.length > 0) {
       await attachImageDataToProducts(product.groupedProducts);
 
-      if (req.baseUrl.includes("public")) {
+      if (isPublicRequest) {
         product.groupedProducts = product.groupedProducts.filter((groupedProduct) => {
           if (!groupedProduct?.isActive) return false;
           if (String(groupedProduct?.publicationStatus || "published") !== "published") {
@@ -1496,6 +1502,14 @@ const getProduct = async (req, res) => {
       });
     }
 
+    if (error.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Duplicate product slug or SKU. Please try again.",
+      });
+    }
+
+    console.error("updateProduct error:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
@@ -1841,6 +1855,19 @@ const updateProduct = async (req, res) => {
       }
     }
 
+    const nextTitle =
+      updatePayload.title !== undefined ? updatePayload.title : product.title;
+    if (
+      !product.slug ||
+      (updatePayload.title !== undefined && updatePayload.title !== product.title)
+    ) {
+      updatePayload.slug = await buildUniqueProductSlug(
+        Product,
+        nextTitle,
+        req.params.id,
+      );
+    }
+
     const updatedProduct = await Product.findByIdAndUpdate(
       req.params.id,
       updatePayload,
@@ -1848,6 +1875,13 @@ const updateProduct = async (req, res) => {
     )
       .populate("category", "name")
       .populate("vendor", "storeName slug logo status");
+
+    if (!updatedProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
 
     // Ensure image URLs are properly formatted
     const productObj = updatedProduct.toObject();
@@ -1891,6 +1925,14 @@ const updateProduct = async (req, res) => {
       });
     }
 
+    if (error.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Duplicate product slug or SKU. Please try again.",
+      });
+    }
+
+    console.error("updateProduct error:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
@@ -1963,6 +2005,14 @@ const deleteProduct = async (req, res) => {
       });
     }
 
+    if (error.code === 11000) {
+      return res.status(400).json({
+        success: false,
+        message: "Duplicate product slug or SKU. Please try again.",
+      });
+    }
+
+    console.error("updateProduct error:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
@@ -2357,8 +2407,8 @@ const RELATED_PRODUCTS_SCAN_LIMIT = 60;
 // the browser" approach. One query, ranked on the server, small payload.
 const getRelatedProducts = async (req, res) => {
   try {
-    const { id } = req.params;
-    const cleanId = String(id || "").trim();
+    const { cleanId, isObjectId, slugQuery, query } =
+      buildProductIdentifierQuery(req.params.id);
 
     if (!cleanId) {
       return res.status(400).json({
@@ -2367,16 +2417,13 @@ const getRelatedProducts = async (req, res) => {
       });
     }
 
-    const isObjectId = isObjectIdLike(cleanId);
-    const query = isObjectId ? { _id: cleanId } : { slug: cleanId.toLowerCase() };
-
     let current = await Product.findOne(query)
       .select("_id category productType")
       .lean();
 
     // Fallback: if queried by ObjectId but not found, try slug
     if (!current && isObjectId) {
-      current = await Product.findOne({ slug: cleanId.toLowerCase() })
+      current = await Product.findOne(slugQuery)
         .select("_id category productType")
         .lean();
     }

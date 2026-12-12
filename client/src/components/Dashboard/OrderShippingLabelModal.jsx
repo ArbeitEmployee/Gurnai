@@ -153,11 +153,11 @@ export default function OrderShippingLabelModal({
     }
 
     QRCode.toDataURL(labelData.qrPayload, {
-      width: 240,
-      margin: 1,
+      margin: 2,
+      scale: 6,
       errorCorrectionLevel: "M",
       color: {
-        dark: "#0f172a",
+        dark: "#000000",
         light: "#ffffff",
       },
     })
@@ -183,25 +183,27 @@ export default function OrderShippingLabelModal({
           <meta charset="utf-8" />
           <title>Invoice Label - ${escapeHtml(labelData.orderNumber)}</title>
           <style>
-            @page { size: 58mm 115mm; margin: 0; }
+            @page { margin: 0; }
             * {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
             html, body {
-              width: 48mm;
-              max-width: 48mm;
+              width: 44mm;
+              max-width: 44mm;
+              height: auto;
               margin: 0 auto;
-              padding: 1.5mm 0;
+              padding: 1mm 0;
               font-family: Arial, Helvetica, sans-serif;
+              font-weight: 400;
               color: #000 !important;
               background: #fff;
             }
             .label-card {
               width: 100%;
               margin: 0;
-              padding: 0 1px;
+              padding: 0;
               background: #fff;
               break-inside: avoid;
               page-break-inside: avoid;
@@ -216,34 +218,35 @@ export default function OrderShippingLabelModal({
               margin-bottom: 5px;
             }
             .brand-logo {
-              height: 24px;
-              max-width: 72px;
+              height: 34px;
+              max-width: 100px;
               object-fit: contain;
               display: block;
               filter: grayscale(100%) contrast(200%);
             }
             .brand-name {
-              font-size: 12px;
-              font-weight: 800;
+              font-size: 14px;
+              font-weight: 600;
             }
             .inv-meta {
               text-align: right;
-              line-height: 1.2;
+              line-height: 1.25;
             }
             .inv-tag {
               display: inline-block;
-              background: #000;
-              color: #fff;
+              background: #fff;
+              color: #000;
+              border: 1px solid #000;
               font-size: 7.5px;
-              font-weight: 800;
-              letter-spacing: 0.5px;
-              padding: 1.5px 4px;
+              font-weight: 600;
+              letter-spacing: 0.4px;
+              padding: 1px 4px;
               border-radius: 2px;
               margin-bottom: 2px;
             }
             .inv-no {
               font-size: 10px;
-              font-weight: 800;
+              font-weight: 600;
             }
             .inv-date {
               font-size: 8px;
@@ -263,11 +266,11 @@ export default function OrderShippingLabelModal({
               gap: 2px;
             }
             .qr-box {
-              width: 68px;
-              height: 68px;
-              border: 1px solid #000;
-              border-radius: 3px;
-              padding: 2px;
+              width: 30mm;
+              height: 30mm;
+              background: #fff;
+              border: none;
+              padding: 0;
               display: flex;
               align-items: center;
               justify-content: center;
@@ -276,22 +279,18 @@ export default function OrderShippingLabelModal({
               width: 100%;
               height: 100%;
               display: block;
-            }
-            .qr-cap {
-              font-size: 7.5px;
-              font-weight: 700;
-              letter-spacing: 0.5px;
-              color: #000;
-              text-transform: uppercase;
+              image-rendering: pixelated;
+              image-rendering: crisp-edges;
             }
             .meta-box {
               width: 100%;
               background: #fff;
               border: 1px solid #000;
-              border-radius: 3px;
+              border-radius: 2px;
               padding: 4px 5px;
-              font-size: 8.5px;
-              line-height: 1.35;
+              font-size: 9px;
+              font-weight: 400;
+              line-height: 1.4;
             }
             .meta-row {
               display: flex;
@@ -300,49 +299,51 @@ export default function OrderShippingLabelModal({
             }
             .meta-k {
               color: #000;
-              font-weight: 600;
+              font-weight: 400;
               flex-shrink: 0;
             }
             .meta-v {
               color: #000;
-              font-weight: 700;
+              font-weight: 400;
               text-align: right;
               word-break: break-word;
             }
             .client-box {
               width: 100%;
               border: 1px solid #000;
-              border-left: 2.5px solid #000;
-              border-radius: 3px;
+              border-left: 2px solid #000;
+              border-radius: 2px;
               padding: 4px 5px;
               margin-bottom: 5px;
-              line-height: 1.3;
+              line-height: 1.35;
               word-break: break-word;
             }
             .sec-label {
               font-size: 7.5px;
-              font-weight: 800;
-              letter-spacing: 0.5px;
+              font-weight: 400;
+              letter-spacing: 0.4px;
               text-transform: uppercase;
               color: #000;
-              margin-bottom: 1px;
+              margin-bottom: 2px;
             }
             .client-name {
               font-size: 9.5px;
-              font-weight: 700;
+              font-weight: 400;
             }
             .client-addr {
               font-size: 8.5px;
+              font-weight: 400;
               color: #000;
             }
             .totals-box {
               width: 100%;
               background: #fff;
               border: 1px solid #000;
-              border-radius: 3px;
+              border-radius: 2px;
               padding: 4px 5px;
               margin-bottom: 5px;
-              font-size: 8.5px;
+              font-size: 9px;
+              font-weight: 400;
             }
             .tot-row {
               display: flex;
@@ -351,22 +352,23 @@ export default function OrderShippingLabelModal({
               color: #000;
             }
             .tot-final {
-              border-top: 1.5px solid #000;
+              border-top: 1px solid #000;
               margin-top: 3px;
               padding-top: 3px;
               display: flex;
               justify-content: space-between;
               align-items: center;
               font-size: 10.5px;
-              font-weight: 800;
+              font-weight: 400;
               color: #000;
             }
             .pay-pill {
-              background: #000;
-              color: #fff;
+              background: #fff;
+              color: #000;
+              border: 1px solid #000;
               font-size: 7.5px;
-              font-weight: 800;
-              padding: 1px 4px;
+              font-weight: 400;
+              padding: 0.5px 4px;
               border-radius: 2px;
               margin-left: 3px;
             }
@@ -377,12 +379,18 @@ export default function OrderShippingLabelModal({
               flex-direction: column;
               align-items: center;
               text-align: center;
-              gap: 1px;
-              font-size: 8px;
+              gap: 2px;
+              font-size: 8.5px;
+              font-weight: 400;
               color: #000;
             }
             @media print {
-              html, body { padding: 1.5mm 0; }
+              html, body {
+                width: 44mm;
+                height: auto;
+                margin: 0 auto;
+                padding: 1mm 0;
+              }
             }
           </style>
         </head>
@@ -404,7 +412,6 @@ export default function OrderShippingLabelModal({
                 <div class="qr-box">
                   ${qrDataUrl ? `<img src="${qrDataUrl}" alt="QR" />` : ""}
                 </div>
-                <span class="qr-cap">Scan to Track</span>
               </div>
               <div class="meta-box">
                 <div class="meta-row">
@@ -499,7 +506,7 @@ export default function OrderShippingLabelModal({
                   <img
                     src={labelData.brandLogo}
                     alt={labelData.brandName}
-                    style={{ height: 46, maxWidth: 190 }}
+                    style={{ height: 58, maxWidth: 210 }}
                     className="object-contain block"
                   />
                 ) : (
@@ -526,27 +533,28 @@ export default function OrderShippingLabelModal({
             {/* QR + Invoice Metadata */}
             <div className="flex gap-3 items-center mb-2.5">
               <div
-                style={{ width: 92 }}
+                style={{ width: 112 }}
                 className="shrink-0 flex flex-col items-center gap-0.5"
               >
                 <div
-                  style={{ width: 92, height: 92 }}
-                  className="border border-black rounded-md p-1 flex items-center justify-center bg-white"
+                  style={{ width: 112, height: 112 }}
+                  className="flex items-center justify-center bg-white"
                 >
                   {qrDataUrl ? (
                     <img
                       src={qrDataUrl}
                       alt={`QR for ${labelData.orderNumber}`}
-                      style={{ width: "100%", height: "100%" }}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        imageRendering: "pixelated",
+                      }}
                       className="object-contain block"
                     />
                   ) : (
                     <span className="text-[10px] text-black">QR...</span>
                   )}
                 </div>
-                <span className="text-[8px] font-bold uppercase tracking-wider text-black">
-                  Scan to Track
-                </span>
               </div>
 
               <div className="flex-1 bg-white border border-black rounded-md px-2.5 py-2 text-[10.5px] space-y-1 min-w-0 text-black">
@@ -596,7 +604,7 @@ export default function OrderShippingLabelModal({
               <p className="text-[9px] font-extrabold uppercase tracking-wider text-black mb-0.5">
                 Bill / Ship To
               </p>
-              <p className="text-xs font-bold text-black">
+              <p className="text-xs font-normal text-black">
                 {labelData.custName} · {labelData.custPhone}
               </p>
               <p className="text-[10.5px] font-medium text-black mt-0.5">
@@ -634,14 +642,14 @@ export default function OrderShippingLabelModal({
                   </span>
                 </div>
               ) : null}
-              <div className="border-t-[1.5px] border-black pt-1.5 mt-1 flex justify-between items-center text-xs font-extrabold text-black">
-                <span className="flex items-center gap-1.5">
+              <div className="border-t-[1.5px] border-black pt-1.5 mt-1 flex justify-between items-center text-xs font-normal text-black">
+                <span className="flex items-center gap-1.5 font-normal">
                   Total
-                  <span className="bg-black text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded">
+                  <span className="border border-black bg-white text-black text-[9px] font-normal px-1.5 py-0.5 rounded">
                     {labelData.paymentBadge}
                   </span>
                 </span>
-                <span className="text-sm">৳{formatMoney(labelData.total)}</span>
+                <span className="text-sm font-normal">৳{formatMoney(labelData.total)}</span>
               </div>
             </div>
 

@@ -1,4 +1,4 @@
-﻿const mongoose = require("mongoose");
+const mongoose = require("mongoose");
 const Product = require("../../../models/Product");
 const ProductReview = require("../../../models/ProductReview");
 const Vendor = require("../../../models/Vendor");
@@ -10,6 +10,8 @@ const {
 const {
   clearResponseCacheByPrefix,
 } = require("../../../middlewares/responseCache");
+
+const { buildProductIdentifierQuery } = require("../../../utils/slugUtils");
 
 // Public product/review responses are cached. Drop them whenever a review is
 // written so shoppers see the new rating immediately.
@@ -27,7 +29,8 @@ const findProductByIdOrSlug = async (identifier, selectFields = "") => {
     const product = await Product.findById(cleanId).select(selectFields).lean();
     if (product) return product;
   }
-  return await Product.findOne({ slug: cleanId.toLowerCase() }).select(selectFields).lean();
+  const { slugQuery } = buildProductIdentifierQuery(cleanId);
+  return await Product.findOne(slugQuery).select(selectFields).lean();
 };
 
 const toNumber = (value, fallback = 0) => {

@@ -55,7 +55,7 @@ function ProductModify({ initialMode = "list" }) {
   const [filteredCategories, setFilteredCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(initialMode === "create");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publishingId, setPublishingId] = useState(null);
   const [mainImageFile, setMainImageFile] = useState(null);
@@ -885,6 +885,9 @@ function ProductModify({ initialMode = "list" }) {
 
     if (initialMode === "create") {
       setShowForm(true);
+      setEditingId(null);
+    } else {
+      setShowForm(false);
       setEditingId(null);
     }
 
@@ -2008,19 +2011,13 @@ function ProductModify({ initialMode = "list" }) {
 
       if (editingId) {
         await axios.put(`${baseUrl}/products/${editingId}`, formData, {
-          headers: {
-            ...getAuthHeaders(),
-            "Content-Type": "multipart/form-data",
-          },
+          headers: getAuthHeaders(),
         });
 
         toast.success("Product updated successfully!", { id: toastId });
       } else {
         await axios.post(`${baseUrl}/products`, formData, {
-          headers: {
-            ...getAuthHeaders(),
-            "Content-Type": "multipart/form-data",
-          },
+          headers: getAuthHeaders(),
         });
 
         toast.success("Product created successfully!", { id: toastId });
@@ -2045,9 +2042,14 @@ function ProductModify({ initialMode = "list" }) {
       } else if (err.response?.status === 415) {
         errorMessage = "Unsupported file type";
       } else if (err.response?.data?.message) {
-        errorMessage = Array.isArray(err.response.data.message)
+        const baseMsg = Array.isArray(err.response.data.message)
           ? err.response.data.message.join(", ")
           : err.response.data.message;
+        const detailMsg = err.response?.data?.error;
+        errorMessage =
+          detailMsg && baseMsg === "Server error"
+            ? `${baseMsg}: ${detailMsg}`
+            : baseMsg;
       }
 
       toast.error(errorMessage, { id: toastId });

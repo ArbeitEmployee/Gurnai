@@ -218,11 +218,11 @@ const TabContent = React.memo(
         return user?.userType === "admin" ? <HighlightTextManager /> : null;
       case "create-product":
         return user?.userType === "admin" ? (
-          <ProductModify initialMode="create" />
+          <ProductModify key="create-product" initialMode="create" />
         ) : null;
       case "modify-product":
         return user?.userType === "admin" ? (
-          <ProductModify initialMode="list" />
+          <ProductModify key="modify-product" initialMode="list" />
         ) : null;
       case "product-approvals":
         return user?.userType === "admin" ? <AdminProductApprovals /> : null;

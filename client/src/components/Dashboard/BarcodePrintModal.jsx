@@ -39,11 +39,12 @@ const generateBarcodeSvgMarkup = (codeValue) => {
   try {
     JsBarcode(svg, codeValue, {
       format: "CODE128",
-      width: 1.25,
-      height: 32,
+      width: 1.7,
+      height: 42,
       displayValue: true,
-      fontSize: 10,
-      margin: 1,
+      fontSize: 12,
+      textMargin: 2,
+      margin: 4,
       background: "#ffffff",
       lineColor: "#000000",
     });
@@ -184,6 +185,12 @@ export default function BarcodePrintModal({
       }
     });
 
+    const pagesHtml = [];
+    for (let i = 0; i < labelsHtml.length; i += 2) {
+      const pageCards = labelsHtml.slice(i, i + 2).join("");
+      pagesHtml.push(`<div class="label-page">${pageCards}</div>`);
+    }
+
     const printWin = window.open("", "_blank", "width=960,height=720");
     if (!printWin) {
       toast.error("Popup blocked! Please allow popups to print barcodes.");
@@ -198,7 +205,6 @@ export default function BarcodePrintModal({
           <title>Product Barcodes</title>
           <style>
             @page {
-              size: 58mm 297mm;
               margin: 0;
             }
             * {
@@ -207,26 +213,45 @@ export default function BarcodePrintModal({
               print-color-adjust: exact !important;
             }
             html, body {
-              width: 48mm;
-              max-width: 48mm;
-              margin: 0 auto;
+              width: 100%;
+              max-width: 100%;
+              height: auto;
+              margin: 0;
               padding: 0;
               font-family: Arial, Helvetica, sans-serif;
               background: #fff;
               color: #000 !important;
             }
             .grid {
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              gap: 0;
+              display: block;
               width: 100%;
             }
+            .label-page {
+              width: 100%;
+              height: 73mm;
+              max-height: 73mm;
+              border-top: 3px solid transparent;
+              padding: 3mm 0;
+              overflow: hidden;
+              display: flex;
+              flex-direction: column;
+              justify-content: space-evenly;
+              align-items: center;
+              page-break-inside: avoid;
+              break-inside: avoid;
+              page-break-after: always;
+              break-after: page;
+            }
+            .label-page:last-child {
+              page-break-after: auto;
+              break-after: auto;
+            }
             .label-card {
-              width: 48mm;
-              max-width: 48mm;
+              width: 100%;
+              max-width: 44mm;
+              margin: 0 auto;
               border-bottom: 1px dashed #000;
-              padding: 2mm 1mm;
+              padding: 1.5mm 1mm;
               text-align: center;
               page-break-inside: avoid;
               break-inside: avoid;
@@ -235,11 +260,15 @@ export default function BarcodePrintModal({
               justify-content: center;
               align-items: center;
             }
+            .label-page .label-card:last-child {
+              border-bottom: none;
+            }
             .label-title {
-              font-size: 9px;
-              font-weight: 700;
-              line-height: 1.2;
-              max-height: 22px;
+              font-size: 11px;
+              font-weight: 600;
+              line-height: 1.4;
+              max-height: 32px;
+              padding-top: 1px;
               overflow: hidden;
               word-break: break-word;
               margin-bottom: 2px;
@@ -252,25 +281,23 @@ export default function BarcodePrintModal({
               align-items: center;
             }
             .label-barcode svg {
-              max-width: 100%;
+              width: 100%;
+              max-width: 42mm;
               height: auto;
               display: block;
+              margin: 0 auto;
+              shape-rendering: crispEdges;
             }
             .label-price {
-              font-size: 9.5px;
-              font-weight: 700;
+              font-size: 11.5px;
+              font-weight: 600;
               margin-top: 2px;
               color: #000;
-            }
-            @media print {
-              .label-card:last-child {
-                border-bottom: none;
-              }
             }
           </style>
         </head>
         <body>
-          <div class="grid">${labelsHtml.join("")}</div>
+          <div class="grid">${pagesHtml.join("")}</div>
           <script>
             window.onload = function () {
               setTimeout(function () {

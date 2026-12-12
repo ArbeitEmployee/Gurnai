@@ -87,6 +87,7 @@ import {
 } from "../../utils/productMedia";
 import { hasHtmlContent, stripHtml } from "../../utils/richText";
 import { setBuyNowItem } from "../../utils/buyNowStorage";
+import { getProductLink } from "../../utils/productUrl";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 const VALID_PRODUCT_TABS = new Set(["description", "additional", "reviews"]);
@@ -223,7 +224,22 @@ const ProductImage = ({ src, alt, className, isCurrent = false }) => {
 };
 
 const ProductDetails = () => {
-  const { id } = useParams();
+  const { id: rawRouteId } = useParams();
+  const id = useMemo(() => {
+    let current = String(rawRouteId || "").trim();
+    if (!current) return "";
+    for (let i = 0; i < 2; i += 1) {
+      if (!current.includes("%")) break;
+      try {
+        const decoded = decodeURIComponent(current);
+        if (decoded === current) break;
+        current = decoded;
+      } catch {
+        break;
+      }
+    }
+    return current.trim();
+  }, [rawRouteId]);
   const buildEmptyReviewForm = () => ({
     rating: 0,
     title: "",
@@ -534,7 +550,7 @@ const ProductDetails = () => {
       try {
         setReviewsLoading(true);
         const response = await axios.get(
-          `${baseUrl}/products/public/${id}/reviews`,
+          `${baseUrl}/products/public/${encodeURIComponent(id)}/reviews`,
         );
         if (cancelled) return;
         const nextReviews = Array.isArray(response.data?.reviews)
@@ -580,7 +596,7 @@ const ProductDetails = () => {
     const loadMyReview = async () => {
       try {
         const response = await axios.get(
-          `${baseUrl}/products/${id}/reviews/me`,
+          `${baseUrl}/products/${encodeURIComponent(id)}/reviews/me`,
           {
             headers: getAuthHeaders(),
           },
@@ -1358,7 +1374,7 @@ const ProductDetails = () => {
   const handleNavigateToProduct = (productId) => {
     const resolvedId = String(productId || "").trim();
     if (!resolvedId) return;
-    navigate(`/product/${resolvedId}`);
+    navigate(getProductLink(resolvedId));
     if (typeof window !== "undefined") {
       window.scrollTo(0, 0);
     }
@@ -2891,7 +2907,7 @@ const ProductDetails = () => {
                               <button
                                 type="button"
                                 data-no-scroll-top
-                                onClick={() => navigate(`/product/${groupedProduct._id}`)}
+                                onClick={() => navigate(getProductLink(groupedProduct))}
                                 className="rounded-xl bg-slate-900 hover:bg-black px-4 py-2 text-xs font-bold uppercase tracking-wider text-white transition"
                               >
                                 View
