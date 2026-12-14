@@ -2398,6 +2398,132 @@ const AdminOrderList = () => {
     );
   }
 
+  const renderOrderActionMenu = (order) => (
+    <div className="relative inline-block text-left">
+      <button
+        type="button"
+        onClick={(e) => {
+          if (openActionMenuId === order._id) {
+            setOpenActionMenuId("");
+            setActionMenuStyle(null);
+            return;
+          }
+          const rect = e.currentTarget.getBoundingClientRect();
+          const openUpward = window.innerHeight - rect.bottom < 260 && rect.top > 260;
+          setActionMenuStyle({
+            right: Math.max(12, window.innerWidth - rect.right),
+            ...(openUpward
+              ? { bottom: window.innerHeight - rect.top + 6 }
+              : { top: rect.bottom + 6 }),
+          });
+          setOpenActionMenuId(order._id);
+        }}
+        className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 shadow-sm focus:outline-none transition-colors"
+      >
+        <span>Action</span>
+        <FiChevronDown
+          className={`w-3.5 h-3.5 text-gray-500 transition-transform ${
+            openActionMenuId === order._id ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {openActionMenuId === order._id ? (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpenActionMenuId("")}
+          />
+          <div
+            style={actionMenuStyle || undefined}
+            className="fixed w-52 rounded-xl shadow-xl bg-white ring-1 ring-black/10 z-50 py-1 divide-y divide-gray-100"
+          >
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenActionMenuId("");
+                  viewOrderDetails(order);
+                }}
+                className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+              >
+                <FiEye className="w-3.5 h-3.5 text-gray-400" />
+                View Details
+              </button>
+              <button
+                type="button"
+                onClick={() => openInvoiceModal(order)}
+                className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+              >
+                <FiPrinter className="w-3.5 h-3.5 text-gray-400" />
+                Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => openLabelModal(order)}
+                className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+              >
+                <FiTag className="w-3.5 h-3.5 text-gray-400" />
+                Label
+              </button>
+            </div>
+
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenActionMenuId("");
+                  openScheduleModal(order);
+                }}
+                className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+              >
+                <FiCalendar className="w-3.5 h-3.5 text-gray-400" />
+                Set Schedule
+              </button>
+              <button
+                type="button"
+                onClick={() => openDispatchCourierModal(order)}
+                className="w-full text-left px-4 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2"
+              >
+                <FiTruck className="w-3.5 h-3.5 text-emerald-600" />
+                Send to Courier
+              </button>
+            </div>
+
+            <div className="py-1">
+              {canManuallyManagePayment(order) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenActionMenuId("");
+                    handleMarkPaidQuick(order);
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
+                >
+                  <FiCheckCircle className="w-3.5 h-3.5 text-gray-400" />
+                  Pay Due
+                </button>
+              ) : null}
+              {canAdminDeleteOrder(order) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenActionMenuId("");
+                    openDeleteOrderConfirm(order);
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs text-red-600 hover:bg-red-50 flex items-center gap-2"
+                >
+                  <FiTrash2 className="w-3.5 h-3.5 text-red-500" />
+                  Delete
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+
   const selectedCustomer = getOrderCustomerProfile(selectedOrder || {});
 
   return (
@@ -2812,130 +2938,7 @@ const AdminOrderList = () => {
                           </div>
                         </td>
                         <td className="px-4 sm:px-6 py-3 sm:py-4 text-right relative">
-                          <div className="relative inline-block text-left">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                if (openActionMenuId === order._id) {
-                                  setOpenActionMenuId("");
-                                  setActionMenuStyle(null);
-                                  return;
-                                }
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                const openUpward = window.innerHeight - rect.bottom < 260 && rect.top > 260;
-                                setActionMenuStyle({
-                                  right: Math.max(12, window.innerWidth - rect.right),
-                                  ...(openUpward
-                                    ? { bottom: window.innerHeight - rect.top + 6 }
-                                    : { top: rect.bottom + 6 }),
-                                });
-                                setOpenActionMenuId(order._id);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 shadow-sm focus:outline-none transition-colors"
-                            >
-                              <span>Action</span>
-                              <FiChevronDown
-                                className={`w-3.5 h-3.5 text-gray-500 transition-transform ${
-                                  openActionMenuId === order._id
-                                    ? "rotate-180"
-                                    : ""
-                                }`}
-                              />
-                            </button>
-
-                            {openActionMenuId === order._id ? (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-40"
-                                  onClick={() => setOpenActionMenuId("")}
-                                />
-                                <div style={actionMenuStyle || undefined} className="fixed w-52 rounded-xl shadow-xl bg-white ring-1 ring-black/10 z-50 py-1 divide-y divide-gray-100">
-                                  <div className="py-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenActionMenuId("");
-                                        viewOrderDetails(order);
-                                      }}
-                                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                                    >
-                                      <FiEye className="w-3.5 h-3.5 text-gray-400" />
-                                      View Details
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => openInvoiceModal(order)}
-                                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                                    >
-                                      <FiPrinter className="w-3.5 h-3.5 text-gray-400" />
-                                      Invoice
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => openLabelModal(order)}
-                                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                                    >
-                                      <FiTag className="w-3.5 h-3.5 text-gray-400" />
-                                      Label
-                                    </button>
-                                  </div>
-
-                                  <div className="py-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenActionMenuId("");
-                                        openScheduleModal(order);
-                                      }}
-                                      className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                                    >
-                                      <FiCalendar className="w-3.5 h-3.5 text-gray-400" />
-                                      Set Schedule
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openDispatchCourierModal(order)
-                                      }
-                                      className="w-full text-left px-4 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 flex items-center gap-2"
-                                    >
-                                      <FiTruck className="w-3.5 h-3.5 text-emerald-600" />
-                                      Send to Courier
-                                    </button>
-                                  </div>
-
-                                  <div className="py-1">
-                                    {canManuallyManagePayment(order) ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenActionMenuId("");
-                                          handleMarkPaidQuick(order);
-                                        }}
-                                        className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-gray-100 flex items-center gap-2"
-                                      >
-                                        <FiCheckCircle className="w-3.5 h-3.5 text-gray-400" />
-                                        Pay Due
-                                      </button>
-                                    ) : null}
-                                    {canAdminDeleteOrder(order) ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenActionMenuId("");
-                                          openDeleteOrderConfirm(order);
-                                        }}
-                                        className="w-full text-left px-4 py-2 text-xs text-red-600 hover:bg-red-50 flex items-center gap-2"
-                                      >
-                                        <FiTrash2 className="w-3.5 h-3.5 text-red-500" />
-                                        Delete
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </>
-                            ) : null}
-                          </div>
+                          {renderOrderActionMenu(order)}
                         </td>
                       </tr>
                     );
@@ -3082,34 +3085,8 @@ const AdminOrderList = () => {
                           </div>
                         ) : null}
                       </div>
-                      <div className="flex items-center gap-1">
-                        {canAdminDeleteOrder(order) ? (
-                          <button
-                            onClick={() => openDeleteOrderConfirm(order)}
-                            className="p-1.5 bg-red-100 text-red-700 rounded-lg hover:bg-red-200"
-                            title="Delete Order"
-                          >
-                            <FiTrash2 className="w-3 h-3" />
-                          </button>
-                        ) : null}
-                        <button
-                          onClick={() => viewOrderDetails(order)}
-                          className="p-1.5 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
-                          title="View Details"
-                        >
-                          <FiEye className="w-3 h-3" />
-                        </button>
-                        <button
-                          onClick={() => openScheduleModal(order)}
-                          className={`p-1.5 rounded-lg ${
-                            order.deliverySchedule?.isScheduled
-                              ? "bg-indigo-600 text-white hover:bg-indigo-700"
-                              : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-                          }`}
-                          title="Delivery Schedule"
-                        >
-                          <FiCalendar className="w-3 h-3" />
-                        </button>
+                      <div className="shrink-0">
+                        {renderOrderActionMenu(order)}
                       </div>
                     </div>
                   </div>
