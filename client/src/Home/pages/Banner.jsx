@@ -38,7 +38,7 @@ const getFullImageUrl = (imagePath) => {
     : `/uploads/banners/${imagePath}`;
 };
 
-const Banner = () => {
+const Banner = ({ onReady } = {}) => {
   const [banners, setBanners] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -91,9 +91,12 @@ const Banner = () => {
       if (signal?.aborted) return;
       console.error("Error loading home banner:", err);
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+        onReady?.();
+      }
     }
-  }, []);
+  }, [onReady]);
 
   useEffect(() => {
     const controller = new AbortController();

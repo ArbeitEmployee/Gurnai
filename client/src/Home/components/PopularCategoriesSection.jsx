@@ -18,6 +18,7 @@ const CIRCLE_BG_TINTS = [
 const PopularCategoriesSection = ({
   title = "Shop by category",
   subtitle = "Everything you need, neatly sorted",
+  onReady,
 }) => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,7 +35,10 @@ const PopularCategoriesSection = ({
       } catch (err) {
         console.error("Failed to load categories:", err);
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          onReady?.();
+        }
       }
     };
 
@@ -43,7 +47,7 @@ const PopularCategoriesSection = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [onReady]);
 
   // Root categories from hierarchical category tree (max 2 rows: up to 12 on desktop)
   const visibleCategories = useMemo(() => {

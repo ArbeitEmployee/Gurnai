@@ -48,7 +48,7 @@ import {
   isDhakaDistrict,
   isOutsideDhakaShippingOption,
 } from "../../utils/bangladeshLocations";
-import { getBuyNowItem, clearBuyNowItem } from "../../utils/buyNowStorage";
+import { getBuyNowItem, setBuyNowItem, clearBuyNowItem } from "../../utils/buyNowStorage";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 const COUPON_STORAGE_KEY = "appliedCoupon";
@@ -199,7 +199,9 @@ const splitRecipientName = (value) => {
 const CheckOut = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cartItems, clearCart, getCartSubtotal } = useCart();
+  const { cartItems, clearCart, getCartSubtotal, updateCartItem } = useCart();
+
+  const [updatingItemKey, setUpdatingItemKey] = useState(null);
   const { isLoggedIn, user } = useAuth();
   const { settings: publicSettings, loaded: settingsLoaded } = usePublicSettings();
 
@@ -365,6 +367,59 @@ const CheckOut = () => {
         String(item.selectedVariantSignature || "").trim() ||
         getSelectedVariantSignature(selectedVariants),
     };
+  };
+
+  const handleSummaryQuantityChange = async (item, itemData, itemKey, delta) => {
+    const nextQty = itemData.quantity + delta;
+    if (nextQty < 1 || updatingItemKey === itemKey) return;
+
+    const product = typeof item.product === "object" ? item.product : null;
+    const matchedVariation =
+      Array.isArray(product?.variations) && itemData.variationId
+        ? product.variations.find(
+            (v) => String(v?._id || v?.id || "") === itemData.variationId,
+          )
+        : null;
+    const rawStock = matchedVariation?.stock ?? item?.stock ?? product?.stock;
+    const hasStockLimit =
+      rawStock !== null &&
+      rawStock !== undefined &&
+      rawStock !== "" &&
+      Number.isFinite(Number(rawStock));
+    const maxStock = hasStockLimit ? Math.max(0, Number(rawStock)) : null;
+
+    if (delta > 0 && maxStock !== null && nextQty > maxStock) {
+      toast.error(
+        maxStock > 0
+          ? `Only ${maxStock} item(s) available in stock`
+          : "This item is out of stock",
+      );
+      return;
+    }
+
+    if (isBuyNow && buyNowItem) {
+      const updatedBuyNow = {
+        ...buyNowItem,
+        quantity: nextQty,
+      };
+      setBuyNowItemState(updatedBuyNow);
+      setBuyNowItem(updatedBuyNow);
+      return;
+    }
+
+    try {
+      setUpdatingItemKey(itemKey);
+      await updateCartItem(
+        itemData.productId,
+        nextQty,
+        itemData.color,
+        itemData.dimensions,
+        itemData.variationId,
+        itemData.selectedVariantSignature,
+      );
+    } finally {
+      setUpdatingItemKey(null);
+    }
   };
 
   const getDataLayerItems = useCallback(
@@ -1652,11 +1707,13 @@ const CheckOut = () => {
               <div className="mt-4 space-y-3 max-h-108 overflow-auto pr-1">
                 {effectiveCheckoutItems.map((item) => {
                   const itemData = getItemData(item);
+                  const itemKey = `${itemData.productId}-${itemData.variationId || ""}-${itemData.color || ""}-${itemData.dimensions || ""}-${itemData.selectedVariantSignature || ""}`;
+                  const isUpdatingThisItem = updatingItemKey === itemKey;
                   const variantLines = getOrderItemVariantLines(itemData);
                   const colorSwatch = getOrderItemColorSwatch(itemData);
                   return (
                     <div
-                      key={`${itemData.productId}-${itemData.variationId || ""}-${itemData.color || ""}-${itemData.dimensions || ""}-${itemData.selectedVariantSignature || ""}`}
+                      key={itemKey}
                       className="flex gap-3 rounded-xl border border-[#e6efe2] bg-[#f7faf5] p-3"
                     >
                       <ProductImage
@@ -1668,8 +1725,34 @@ const CheckOut = () => {
                         <p className="line-clamp-2 text-sm font-medium text-gray-900">
                           {itemData.title}
                         </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
-                          <span>Qty: {itemData.quantity}</span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                          <div className="inline-flex items-center rounded-lg border border-[#d5e3ce] bg-white shadow-2xs">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSummaryQuantityChange(item, itemData, itemKey, -1)
+                              }
+                              disabled={itemData.quantity <= 1 || isUpdatingThisItem}
+                              aria-label={`Decrease quantity for ${itemData.title}`}
+                              className="flex h-6 w-6 items-center justify-center rounded-l-lg text-sm font-semibold text-gray-700 transition hover:bg-[#eef5ea] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              -
+                            </button>
+                            <span className="min-w-[24px] px-1.5 text-center text-xs font-semibold text-gray-900">
+                              {itemData.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSummaryQuantityChange(item, itemData, itemKey, 1)
+                              }
+                              disabled={isUpdatingThisItem}
+                              aria-label={`Increase quantity for ${itemData.title}`}
+                              className="flex h-6 w-6 items-center justify-center rounded-r-lg text-sm font-semibold text-gray-700 transition hover:bg-[#eef5ea] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              +
+                            </button>
+                          </div>
                           {variantLines.length > 0 ? (
                             variantLines.map((line) => (
                               <span key={`${itemData.productId}-${line}`}>
