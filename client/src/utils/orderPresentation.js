@@ -251,6 +251,10 @@ export const getOrderCustomerProfile = (order = {}) => {
     order?.shippingAddress && typeof order.shippingAddress === "object"
       ? order.shippingAddress
       : {};
+  const shippingMeta =
+    order?.shippingMeta && typeof order.shippingMeta === "object"
+      ? order.shippingMeta
+      : {};
 
   const fallbackName =
     String(order?.customerName || "").trim() ||
@@ -258,10 +262,35 @@ export const getOrderCustomerProfile = (order = {}) => {
       shipping?.lastName || "",
     ).trim()}`.trim();
 
+  const rawEmail = String(
+    customer?.email ||
+      shipping?.email ||
+      (order?.user && typeof order.user === "object" ? order.user?.email : "") ||
+      "",
+  ).trim();
+  const safeEmail = rawEmail.toLowerCase().endsWith("@customer.local")
+    ? ""
+    : rawEmail;
+  const phone = String(customer?.phone || shipping?.phone || "").trim();
+  const rawAltPhone = String(
+    customer?.alternativePhone ||
+      shipping?.alternativePhone ||
+      shippingMeta?.alternativePhone ||
+      "",
+  ).trim();
+  const alternativePhone =
+    rawAltPhone && rawAltPhone !== phone ? rawAltPhone : "";
+
   return {
     name: String(customer?.name || fallbackName || "Customer").trim(),
-    email: String(customer?.email || shipping?.email || "").trim(),
-    phone: String(customer?.phone || shipping?.phone || "").trim(),
+    email: safeEmail,
+    phone,
+    alternativePhone,
+    hasAccount: Boolean(
+      order?.user ||
+        String(customer?.accountType || "").trim().toLowerCase() ===
+          "registered",
+    ),
     accountType: String(
       customer?.accountType || (order?.user ? "Registered" : "Guest"),
     ).trim(),

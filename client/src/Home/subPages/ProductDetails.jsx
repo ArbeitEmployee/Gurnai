@@ -1773,14 +1773,23 @@ const ProductDetails = () => {
     0,
     Number(product?.recurringTrialDays || 0),
   );
+  const hasSelectedVariantPriceOverride = selectedVariantSelections.some(
+    (variant) =>
+      variant?.price !== null &&
+      variant?.price !== undefined &&
+      Number.isFinite(Number(variant.price)),
+  );
   const regularPriceForDisplay =
     currentPricing.previousPrice !== null
       ? Number(currentPricing.previousPrice || 0)
-      : marketplaceType === "variable"
-        ? Number(selectedVariation?.price || currentPrice || 0)
-        : Number(product?.price || currentPrice || 0);
+      : hasSelectedVariantPriceOverride
+        ? null
+        : marketplaceType === "variable"
+          ? Number(selectedVariation?.price || currentPrice || 0)
+          : Number(product?.price || currentPrice || 0);
   const hasDiscountPrice =
     !isTbaPrice &&
+    regularPriceForDisplay !== null &&
     Number.isFinite(regularPriceForDisplay) &&
     regularPriceForDisplay > Number(currentPrice || 0);
   const discountPercentForDisplay =
@@ -2456,25 +2465,37 @@ const ProductDetails = () => {
                 </div>
               ) : null}
 
-              {/* Dynamic Variant Definitions (Color, Size, Custom) */}
+              {/* Dynamic Variant Definitions (Color, Size, Weight/Option, Custom) */}
               {productVariantDefinitions.length > 0 ? (
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   {productVariantDefinitions.map((definition, definitionIndex) => {
                     const selectedOption = selectedVariantOptions[definitionIndex];
                     const isColorDefinition =
                       definition.preset === "color" ||
                       definition.name.toLowerCase() === "color";
+                    const selectedDisplayLabel = selectedOption
+                      ? isColorDefinition
+                        ? getReadableVariantOptionLabel({
+                            ...selectedOption,
+                            preset: "color",
+                          })
+                        : selectedOption?.label || selectedOption?.value
+                      : "";
 
                     return (
                       <div key={`variant-definition-${definitionIndex}`}>
-                        <div className="flex items-center justify-between gap-3 mb-1.5">
-                          <label className="text-xs font-bold text-slate-800">
-                            {definition.name || "Option"}:{" "}
-                            {selectedOption ? (
-                              <span className="font-semibold text-slate-600">
-                                {selectedOption?.label || selectedOption?.value}
+                        <div className="flex items-center justify-between gap-3 mb-2">
+                          <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <span>{definition.name || "Option"}:</span>
+                            {selectedDisplayLabel ? (
+                              <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                                {selectedDisplayLabel}
                               </span>
-                            ) : null}
+                            ) : (
+                              <span className="font-normal text-slate-400">
+                                Select
+                              </span>
+                            )}
                           </label>
                           {selectedOption ? (
                             <button
@@ -2490,7 +2511,7 @@ const ProductDetails = () => {
                                   setSelectedColor("");
                                 }
                               }}
-                              className="text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-black transition"
+                              className="text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-900 transition cursor-pointer"
                             >
                               Clear
                             </button>
@@ -2503,6 +2524,10 @@ const ProductDetails = () => {
                               const optionColor = String(option?.colorHex || option?.value || "").trim().toLowerCase();
                               const isSelected =
                                 String(selectedOption?.colorHex || selectedOption?.value || "").trim().toLowerCase() === optionColor;
+                              const colorTitle = getReadableVariantOptionLabel({
+                                ...option,
+                                preset: "color",
+                              });
 
                               return (
                                 <button
@@ -2523,12 +2548,12 @@ const ProductDetails = () => {
                                       String(prev || "").trim().toLowerCase() === optionColor ? "" : optionColor
                                     );
                                   }}
-                                  className={`group shrink-0 rounded-full outline-none transition-all ${
+                                  className={`group shrink-0 rounded-full outline-none transition-all cursor-pointer ${
                                     isSelected
                                       ? "ring-2 ring-slate-900 ring-offset-2 scale-110"
-                                      : "hover:scale-105 opacity-80 hover:opacity-100"
+                                      : "hover:scale-105 opacity-85 hover:opacity-100"
                                   }`}
-                                  title={option?.label || option?.value}
+                                  title={colorTitle}
                                 >
                                   <div className="relative h-7 w-7 rounded-full border border-slate-300 shadow-2xs">
                                     <div
@@ -2563,9 +2588,9 @@ const ProductDetails = () => {
                                       return { ...prev, [definitionIndex]: option };
                                     })
                                   }
-                                  className={`min-w-[44px] px-3.5 py-2 rounded border text-xs font-bold uppercase transition cursor-pointer ${
+                                  className={`min-w-[56px] px-4 py-2 rounded-lg border text-xs sm:text-[13px] font-semibold tracking-wide transition-all cursor-pointer ${
                                     isSelected
-                                      ? "border-slate-900 bg-slate-900 text-white shadow-xs"
+                                      ? "border-slate-900 bg-slate-900 text-white shadow-sm"
                                       : "border-slate-300 bg-white text-slate-800 hover:border-slate-800 hover:bg-slate-50"
                                   }`}
                                 >

@@ -1174,9 +1174,10 @@ const CheckOut = () => {
       nameParts.firstName || trimmedFullName || String(formData.lastName || "").trim();
     const resolvedLastName =
       nameParts.lastName || String(formData.lastName || "").trim() || (resolvedFirstName ? "." : "");
-    const resolvedEmail =
-      String(formData.email || "").trim() ||
-      `${normalizedPhone || "guest"}@customer.local`;
+    const rawEmail = String(formData.email || user?.email || "").trim();
+    const resolvedEmail = rawEmail.toLowerCase().endsWith("@customer.local")
+      ? ""
+      : rawEmail;
     const resolvedPostalCode =
       String(formData.postalCode || "N/A").trim() || "N/A";
     const resolvedCity =

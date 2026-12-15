@@ -2809,7 +2809,14 @@ const createOrder = async (req, res) => {
       orderNumber,
       user: req.user?.id || null,
       items: builtItems.orderItems,
-      shippingAddress,
+      shippingAddress: {
+        ...shippingAddress,
+        email:
+          String(shippingAddress?.email || "").trim() ||
+          (req.user?.email && !String(req.user.email).toLowerCase().endsWith("@customer.local")
+            ? String(req.user.email).trim()
+            : ""),
+      },
       subtotal: pricing.subtotal,
       shippingFee: pricing.shippingFee,
       shippingMeta: mergedShippingMeta,
@@ -3269,19 +3276,37 @@ const getAllOrders = async (req, res) => {
           : {}),
         ...getOrderEstimatedDeliveryWindow(order),
       },
-      customer: order.user
-        ? {
-            name: `${order.shippingAddress?.firstName || ""} ${order.shippingAddress?.lastName || ""}`.trim(),
-            email: order.shippingAddress?.email,
-            phone: order.shippingAddress?.phone,
-            accountType: "Registered",
-          }
-        : {
-            name: `${order.shippingAddress?.firstName || ""} ${order.shippingAddress?.lastName || ""}`.trim(),
-            email: order.shippingAddress?.email,
-            phone: order.shippingAddress?.phone,
-            accountType: "Guest",
-          },
+      customer: (() => {
+        const rawEmail = String(
+          order.shippingAddress?.email ||
+            (order.user ? order.user?.email : "") ||
+            "",
+        ).trim();
+        const safeEmail = rawEmail.toLowerCase().endsWith("@customer.local")
+          ? ""
+          : rawEmail;
+        const alternativePhone = String(
+          order.shippingAddress?.alternativePhone ||
+            order.shippingMeta?.alternativePhone ||
+            "",
+        ).trim();
+
+        return order.user
+          ? {
+              name: `${order.shippingAddress?.firstName || ""} ${order.shippingAddress?.lastName || ""}`.trim(),
+              email: safeEmail,
+              phone: order.shippingAddress?.phone,
+              alternativePhone,
+              accountType: "Registered",
+            }
+          : {
+              name: `${order.shippingAddress?.firstName || ""} ${order.shippingAddress?.lastName || ""}`.trim(),
+              email: safeEmail,
+              phone: order.shippingAddress?.phone,
+              alternativePhone,
+              accountType: "Guest",
+            };
+      })(),
       items: order.items.map((item) => ({
         product: item.product?.title || "Product not found",
         quantity: item.quantity,
@@ -5454,7 +5479,14 @@ const guestCheckout = async (req, res) => {
     const order = await Order.create({
       orderNumber,
       items: builtItems.orderItems,
-      shippingAddress,
+      shippingAddress: {
+        ...shippingAddress,
+        email:
+          String(shippingAddress?.email || "").trim() ||
+          (req.user?.email && !String(req.user.email).toLowerCase().endsWith("@customer.local")
+            ? String(req.user.email).trim()
+            : ""),
+      },
       subtotal: pricing.subtotal,
       shippingFee: pricing.shippingFee,
       shippingMeta: mergedShippingMeta,
@@ -5757,13 +5789,12 @@ const createAdminOrder = async (req, res) => {
     if (
       !normalizedShippingAddress.firstName ||
       !normalizedShippingAddress.lastName ||
-      !normalizedShippingAddress.email ||
       !normalizedShippingAddress.phone
     ) {
       return res.status(400).json({
         success: false,
         message:
-          "Customer name, email, and phone are required",
+          "Customer name and phone are required",
       });
     }
 

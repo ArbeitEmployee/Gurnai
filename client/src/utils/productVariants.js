@@ -181,8 +181,29 @@ const dedupeByKey = (items, keyFn) => {
   });
 };
 
-export const normalizeProductVariantDefinitions = (product = {}) =>
-  dedupeByKey(
+const parseShorthandPriceText = (raw) => {
+  const text = normalizeString(raw);
+  if (!text) return null;
+  const match = text.match(/^(?:৳|tk\.?|bdt)?\s*(\d+(?:\.\d+)?)\s*(?:৳|tk\.?|bdt)?$/i);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed >= 0
+    ? Math.round((parsed + Number.EPSILON) * 100) / 100
+    : null;
+};
+
+const isShorthandPricedDefinition = (definition) => {
+  if (!definition || definition.preset === "color") return false;
+  if (!Array.isArray(definition.options) || definition.options.length !== 1) return false;
+  const name = normalizeString(definition.name);
+  if (!name || parseShorthandPriceText(name) !== null) return false;
+  if (definition.preset === "size" && name.toLowerCase() === "size") return false;
+  const singleOption = definition.options[0];
+  return parseShorthandPriceText(singleOption?.label || singleOption?.value) !== null;
+};
+
+export const normalizeProductVariantDefinitions = (product = {}) => {
+  const normalizedDefinitions = dedupeByKey(
     (Array.isArray(product?.variantDefinitions) ? product.variantDefinitions : [])
       .map((definition) => {
         const preset = ["size", "color", "custom"].includes(
@@ -243,6 +264,59 @@ export const normalizeProductVariantDefinitions = (product = {}) =>
       .filter(Boolean),
     (definition) => definition.name.toLowerCase(),
   );
+
+  // Group shorthand single-option priced definitions (e.g. 500gm: [300], 1kg: [500])
+  // into one selectable option group so buttons show "500gm", "1kg" and update the main price.
+  const shorthandIndices = [];
+  normalizedDefinitions.forEach((def, index) => {
+    if (isShorthandPricedDefinition(def)) {
+      shorthandIndices.push(index);
+    }
+  });
+
+  if (shorthandIndices.length === 0) {
+    return normalizedDefinitions;
+  }
+
+  const shorthandSet = new Set(shorthandIndices);
+  const firstShorthandIndex = shorthandIndices[0];
+  const groupedOptions = dedupeByKey(
+    shorthandIndices.map((idx) => {
+      const def = normalizedDefinitions[idx];
+      const opt = def.options[0];
+      const extractedPrice =
+        opt.price !== null
+          ? opt.price
+          : parseShorthandPriceText(opt.label || opt.value);
+
+      return {
+        label: def.name,
+        value: def.name,
+        colorHex: "",
+        priceMode: extractedPrice !== null ? "direct" : opt.priceMode,
+        price: extractedPrice,
+        comparePrice: opt.comparePrice,
+        imageUrl: opt.imageUrl || "",
+      };
+    }),
+    (option) => option.value.toLowerCase(),
+  );
+
+  const result = [];
+  normalizedDefinitions.forEach((def, index) => {
+    if (index === firstShorthandIndex) {
+      result.push({
+        preset: "custom",
+        name: "Option",
+        options: groupedOptions,
+      });
+    } else if (!shorthandSet.has(index)) {
+      result.push(def);
+    }
+  });
+
+  return result;
+};
 
 export const normalizeSelectedVariantsPayload = (selectedVariants = []) =>
   dedupeByKey(
@@ -432,9 +506,16 @@ export const getVariantPriceOverride = (
       if (!hasDirectOverride) {
         price = effectivePrice;
         hasDirectOverride = true;
-      } else {
-        price += effectivePrice;
+        if (effectiveComparePrice !== null && effectiveComparePrice > effectivePrice) {
+          comparePrice = effectiveComparePrice;
+          hasCompareOverride = true;
+        } else {
+          comparePrice = effectivePrice;
+          hasCompareOverride = false;
+        }
+        return;
       }
+      price += effectivePrice;
     } else {
       price += effectivePrice;
     }

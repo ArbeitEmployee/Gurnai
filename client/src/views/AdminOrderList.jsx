@@ -2833,9 +2833,15 @@ const AdminOrderList = () => {
                             <div className="font-medium text-gray-900 text-sm sm:text-base">
                               {customer.name}
                             </div>
-                            <div className="text-xs sm:text-sm text-gray-500">
-                              {customer.email || "No email"}
-                            </div>
+                            {customer.email ? (
+                              <div className="text-xs sm:text-sm text-gray-500">
+                                {customer.email}
+                              </div>
+                            ) : customer.phone ? (
+                              <div className="text-xs sm:text-sm text-gray-500">
+                                {customer.phone}
+                              </div>
+                            ) : null}
                           </div>
                         </td>
                         <td className="px-4 sm:px-6 py-3 sm:py-4">

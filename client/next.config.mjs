@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  transpilePackages: ["framer-motion"],
   experimental: {
     // Only pull in the icons actually imported instead of the whole barrel
     // file. This keeps dev compilation and route chunks smaller.
