@@ -1,6 +1,99 @@
 const mongoose = require("mongoose");
 const Investor = require("../../models/Investor");
 const { InvestmentTransaction } = require("../../models/InvestmentTransaction");
+const { isSuperAdminUser } = require("./investmentAccess");
+const { uploadImageBuffer } = require("../../config/cloudinary");
+
+const cleanString = (val) => (val === undefined || val === null ? undefined : String(val).trim());
+
+const INVESTOR_PROFILE_FIELDS = [
+  "nameBn",
+  "nameEn",
+  "designation",
+  "fatherName",
+  "motherName",
+  "dateOfBirth",
+  "joiningDate",
+  "nid",
+  "permanentAddress",
+  "presentAddress",
+  "religion",
+  "occupation",
+  "phone",
+  "email",
+  "notes",
+  "photoUrl",
+];
+
+const NOMINEE_FIELDS = [
+  "nameBn",
+  "nameEn",
+  "fatherName",
+  "motherName",
+  "dateOfBirth",
+  "relation",
+  "nid",
+  "permanentAddress",
+  "presentAddress",
+  "religion",
+  "occupation",
+  "phone",
+  "sharePercentage",
+  "photoUrl",
+];
+
+const buildNomineePayload = (nomineeInput = {}, existingNominee = {}) => {
+  const result = { ...(existingNominee || {}) };
+  if (!nomineeInput || typeof nomineeInput !== "object") return result;
+  for (const field of NOMINEE_FIELDS) {
+    if (nomineeInput[field] !== undefined) {
+      result[field] = String(nomineeInput[field] || "").trim();
+    }
+  }
+  return result;
+};
+
+const generateNextInvestorId = async () => {
+  const existing = await Investor.find({
+    investorId: { $regex: "^[0-9]{6,}$" },
+  })
+    .select("investorId")
+    .lean();
+
+  let maxNum = 100000;
+  for (const row of existing) {
+    const parsed = parseInt(row.investorId, 10);
+    if (Number.isFinite(parsed) && parsed > maxNum) {
+      maxNum = parsed;
+    }
+  }
+
+  for (let offset = 1; offset <= 25; offset += 1) {
+    const candidate = String(maxNum + offset);
+    const taken = await Investor.exists({ investorId: candidate });
+    if (!taken) {
+      return candidate;
+    }
+  }
+
+  return String(Date.now()).slice(-8);
+};
+
+const ensureInvestorIdsExist = async (investors = []) => {
+  const missing = investors.filter((inv) => !inv.investorId);
+  if (!missing.length) return investors;
+
+  for (const inv of missing) {
+    const nextId = await generateNextInvestorId();
+    await Investor.updateOne(
+      { _id: inv._id, $or: [{ investorId: { $exists: false } }, { investorId: "" }, { investorId: null }] },
+      { $set: { investorId: nextId } }
+    );
+    inv.investorId = nextId;
+  }
+
+  return investors;
+};
 
 const roundMoney = (val) => {
   const num = Number(val || 0);
@@ -43,14 +136,20 @@ const getInvestors = async (req, res) => {
     }
 
     if (search && search.trim()) {
+      const term = search.trim();
       query.$or = [
-        { name: { $regex: search.trim(), $options: "i" } },
-        { phone: { $regex: search.trim(), $options: "i" } },
-        { email: { $regex: search.trim(), $options: "i" } },
+        { investorId: { $regex: term, $options: "i" } },
+        { name: { $regex: term, $options: "i" } },
+        { nameBn: { $regex: term, $options: "i" } },
+        { nameEn: { $regex: term, $options: "i" } },
+        { phone: { $regex: term, $options: "i" } },
+        { email: { $regex: term, $options: "i" } },
+        { nid: { $regex: term, $options: "i" } },
       ];
     }
 
     const investors = await Investor.find(query).sort({ createdAt: -1 }).lean();
+    await ensureInvestorIdsExist(investors);
 
     // Aggregate transactions per investor (with optional date range)
     const investorIds = investors.map((i) => i._id);
@@ -151,6 +250,7 @@ const getInvestors = async (req, res) => {
 
     return res.json({
       success: true,
+      canEditInvestorDetails: isSuperAdminUser(req.user),
       investors: data,
       overview: {
         totalCapitalInvested: roundMoney(overallCapital),
@@ -169,18 +269,43 @@ const getInvestors = async (req, res) => {
 // 2. Create Investor
 const createInvestor = async (req, res) => {
   try {
-    const { name, phone, email, notes, initialInvest, paymentMethod, date } = req.body;
-    if (!name || !name.trim()) {
+    const {
+      name,
+      nameBn,
+      nameEn,
+      initialInvest,
+      paymentMethod,
+      date,
+      nominee,
+    } = req.body;
+
+    const resolvedName =
+      cleanString(name) || cleanString(nameEn) || cleanString(nameBn) || "";
+    if (!resolvedName) {
       return res.status(400).json({ success: false, message: "Investor name is required" });
     }
 
-    const investor = await Investor.create({
-      name: name.trim(),
-      phone: phone ? phone.trim() : "",
-      email: email ? email.trim() : "",
-      notes: notes ? notes.trim() : "",
+    const investorId = await generateNextInvestorId();
+    const payload = {
+      investorId,
+      name: resolvedName,
       createdBy: req.user._id,
-    });
+      updatedBy: req.user._id,
+    };
+
+    for (const field of INVESTOR_PROFILE_FIELDS) {
+      if (req.body[field] !== undefined) {
+        payload[field] = String(req.body[field] || "").trim();
+      }
+    }
+    if (!payload.nameEn && resolvedName) {
+      payload.nameEn = resolvedName;
+    }
+    if (nominee && typeof nominee === "object") {
+      payload.nominee = buildNomineePayload(nominee);
+    }
+
+    const investor = await Investor.create(payload);
 
     // If an initial investment was provided
     const initialAmount = Number(initialInvest || 0);
@@ -210,20 +335,51 @@ const createInvestor = async (req, res) => {
 // 3. Update Investor
 const updateInvestor = async (req, res) => {
   try {
+    if (!isSuperAdminUser(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only Super Admin can update investor details.",
+      });
+    }
+
     const { id } = req.params;
-    const { name, phone, email, status, notes } = req.body;
+    const { name, status, nominee } = req.body;
 
     const investor = await Investor.findById(id);
     if (!investor) {
       return res.status(404).json({ success: false, message: "Investor not found" });
     }
 
-    if (name) investor.name = name.trim();
-    if (phone !== undefined) investor.phone = phone.trim();
-    if (email !== undefined) investor.email = email.trim();
-    if (status && ["active", "inactive"].includes(status)) investor.status = status;
-    if (notes !== undefined) investor.notes = notes.trim();
+    if (!investor.investorId) {
+      investor.investorId = await generateNextInvestorId();
+    }
 
+    for (const field of INVESTOR_PROFILE_FIELDS) {
+      if (req.body[field] !== undefined) {
+        investor[field] = String(req.body[field] || "").trim();
+      }
+    }
+
+    const resolvedName =
+      cleanString(name) ||
+      cleanString(req.body.nameEn) ||
+      cleanString(req.body.nameBn);
+    if (resolvedName) {
+      investor.name = resolvedName;
+    }
+
+    if (status && ["active", "inactive"].includes(status)) {
+      investor.status = status;
+    }
+
+    if (nominee && typeof nominee === "object") {
+      investor.nominee = buildNomineePayload(
+        nominee,
+        investor.nominee?.toObject ? investor.nominee.toObject() : investor.nominee
+      );
+    }
+
+    investor.updatedBy = req.user._id;
     await investor.save();
 
     return res.json({
@@ -269,6 +425,7 @@ const getInvestorHistory = async (req, res) => {
     if (!investor) {
       return res.status(404).json({ success: false, message: "Investor not found" });
     }
+    await ensureInvestorIdsExist([investor]);
 
     const query = { investor: id };
     if (type) {
@@ -303,6 +460,7 @@ const getInvestorHistory = async (req, res) => {
 
     return res.json({
       success: true,
+      canEditInvestorDetails: isSuperAdminUser(req.user),
       investor: {
         ...investor,
         totalInvested: roundMoney(totalInvested),
@@ -489,7 +647,42 @@ const deleteTransaction = async (req, res) => {
   }
 };
 
+const uploadInvestorPhoto = async (req, res) => {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select an image file to upload",
+      });
+    }
+
+    const uploaded = await uploadImageBuffer(req.file.buffer, {
+      folder: "investors",
+    });
+
+    const url = uploaded?.secure_url || uploaded?.url || "";
+    if (!url) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to upload image",
+      });
+    }
+
+    return res.json({
+      success: true,
+      url,
+    });
+  } catch (err) {
+    console.error("uploadInvestorPhoto error:", err);
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Image upload failed",
+    });
+  }
+};
+
 module.exports = {
+  uploadInvestorPhoto,
   getInvestors,
   createInvestor,
   updateInvestor,

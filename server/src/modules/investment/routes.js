@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const auth = require("../../middlewares/auth");
+const { upload, handleMulterError } = require("../../middlewares/upload");
 const { investmentAccessMiddleware } = require("./investmentAccess");
 const service = require("./investmentCore.service");
 
@@ -9,6 +10,7 @@ router.use(auth);
 router.use(investmentAccessMiddleware);
 
 // Investors CRUD
+router.post("/upload-photo", upload.single("image"), handleMulterError, service.uploadInvestorPhoto);
 router.get("/investors", service.getInvestors);
 router.post("/investors", service.createInvestor);
 router.put("/investors/:id", service.updateInvestor);

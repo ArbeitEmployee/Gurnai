@@ -231,7 +231,7 @@ export const exportOverallInvestment = ({
     "Current Balance",
   ];
   const investorBody = investors.map((inv) => [
-    inv.name || "-",
+    inv.investorId ? `#${inv.investorId} ${inv.name || "-"}` : inv.name || "-",
     inv.phone || "-",
     inv.email || "-",
     inv.status || "active",
@@ -386,7 +386,7 @@ export const exportOverallInvestment = ({
 
   const overviewInvestorRows = [
     ...investors.map((inv) => [
-      inv.name || "-",
+      inv.investorId ? `#${inv.investorId} ${inv.name || "-"}` : inv.name || "-",
       inv.phone || inv.email || "-",
       inv.status || "active",
       formatBdt(inv.totalInvested),

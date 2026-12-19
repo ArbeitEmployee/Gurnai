@@ -398,22 +398,33 @@ const getStockRows = async (scope) => {
 
   const rows = await Product.find(query)
     .populate("vendor", "storeName")
-    .select("title sku stock unit lowStockThreshold price salePrice priceType vendor isActive")
+    .select("title sku stock unit lowStockThreshold price salePrice priceType marketplaceType variations vendor isActive")
     .sort({ updatedAt: -1 })
     .lean();
 
-  return rows.map((row) => ({
-    productId: row._id,
-    title: row.title,
-    sku: row.sku || "",
-    vendorName: row?.vendor?.storeName || "Platform",
-    stock: Number(row.stock || 0), unit: row.unit || "",
-    lowStockThreshold: Number(row.lowStockThreshold || 0),
-    priceType: String(row.priceType || "single").toLowerCase(),
-    regularPrice: roundMoney(row.price),
-    salePrice: row.salePrice === null || row.salePrice === undefined ? null : roundMoney(row.salePrice),
-    isActive: Boolean(row.isActive),
-  }));
+  return rows.map((row) => {
+    const isVariable =
+      String(row.marketplaceType || "").toLowerCase() === "variable" &&
+      Array.isArray(row.variations) &&
+      row.variations.length > 0;
+    const computedStock = isVariable
+      ? row.variations.reduce((sum, v) => sum + Math.max(0, Number(v?.stock || 0)), 0)
+      : Number(row.stock || 0);
+
+    return {
+      productId: row._id,
+      title: row.title,
+      sku: row.sku || "",
+      vendorName: row?.vendor?.storeName || "Platform",
+      stock: computedStock,
+      unit: row.unit || "",
+      lowStockThreshold: Number(row.lowStockThreshold || 0),
+      priceType: String(row.priceType || "single").toLowerCase(),
+      regularPrice: roundMoney(row.price),
+      salePrice: row.salePrice === null || row.salePrice === undefined ? null : roundMoney(row.salePrice),
+      isActive: Boolean(row.isActive),
+    };
+  });
 };
 
 const buildStockSummary = (rows = []) => {

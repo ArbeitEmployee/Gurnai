@@ -1329,6 +1329,9 @@ const setOrderInventoryState = (order, patch = {}) => {
       ...patch,
     },
   };
+  if (typeof order.markModified === "function") {
+    order.markModified("shippingMeta");
+  }
 };
 
 const applyInventoryAdjustmentForItem = async ({ item, direction = -1 }) => {
@@ -1346,7 +1349,7 @@ const applyInventoryAdjustmentForItem = async ({ item, direction = -1 }) => {
   }
 
   const product = await Product.findById(productId)
-    .select("_id title allowBackorder")
+    .select("_id title allowBackorder stock variations")
     .lean();
   if (!product) {
     if (direction > 0) {
@@ -1356,19 +1359,76 @@ const applyInventoryAdjustmentForItem = async ({ item, direction = -1 }) => {
     throw new Error("Product not found while updating inventory");
   }
 
+  const hasValidVariation =
+    Boolean(variationId) &&
+    mongoose.Types.ObjectId.isValid(variationId) &&
+    Array.isArray(product.variations) &&
+    product.variations.some((v) => String(v?._id) === variationId);
+
   if (direction < 0 && product.allowBackorder) {
+    // Deduct available stock down to 0 instead of skipping deduction completely
+    const currentTopStock = Math.max(0, Number(product.stock || 0));
+    const topDeduction = Math.min(quantity, currentTopStock);
+
+    if (hasValidVariation) {
+      const variationDoc = product.variations.find(
+        (v) => String(v?._id) === variationId,
+      );
+      const currentVarStock = Math.max(0, Number(variationDoc?.stock || 0));
+      const varDeduction = Math.min(quantity, currentVarStock);
+
+      if (topDeduction === 0 && varDeduction === 0) {
+        return {
+          applied: false,
+          productId: String(product._id),
+          variationId,
+          quantity: 0,
+        };
+      }
+
+      const incPayload = {};
+      if (topDeduction > 0) incPayload.stock = -topDeduction;
+      if (varDeduction > 0) incPayload["variations.$.stock"] = -varDeduction;
+
+      await Product.updateOne(
+        { _id: product._id, variations: { $elemMatch: { _id: variationId } } },
+        { $inc: incPayload },
+      );
+
+      return {
+        applied: true,
+        productId: String(product._id),
+        variationId,
+        quantity: varDeduction || topDeduction,
+      };
+    }
+
+    if (topDeduction <= 0) {
+      return {
+        applied: false,
+        productId: String(product._id),
+        variationId: "",
+        quantity: 0,
+      };
+    }
+
+    await Product.updateOne(
+      { _id: product._id, stock: { $gte: topDeduction } },
+      { $inc: { stock: -topDeduction } },
+    );
+
     return {
-      applied: false,
+      applied: true,
       productId: String(product._id),
       variationId: "",
-      quantity,
+      quantity: topDeduction,
     };
   }
 
   const query = { _id: product._id };
-  const update = { $inc: { stock: direction * quantity } };
+  const update = { $inc: {} };
 
-  if (variationId && mongoose.Types.ObjectId.isValid(variationId)) {
+  if (hasValidVariation) {
     query.variations = {
       $elemMatch:
         direction < 0
@@ -1376,12 +1436,20 @@ const applyInventoryAdjustmentForItem = async ({ item, direction = -1 }) => {
           : { _id: variationId },
     };
     update.$inc["variations.$.stock"] = direction * quantity;
-  } else if (direction < 0) {
-    query.stock = { $gte: quantity };
-  }
-
-  if (direction < 0 && !query.stock) {
-    query.stock = { $gte: quantity };
+    if (direction < 0) {
+      const topStock = Math.max(0, Number(product.stock || 0));
+      const topDeduction = Math.min(quantity, topStock);
+      if (topDeduction > 0) {
+        update.$inc.stock = -topDeduction;
+      }
+    } else {
+      update.$inc.stock = direction * quantity;
+    }
+  } else {
+    update.$inc.stock = direction * quantity;
+    if (direction < 0) {
+      query.stock = { $gte: quantity };
+    }
   }
 
   const result = await Product.updateOne(query, update);
@@ -1393,10 +1461,7 @@ const applyInventoryAdjustmentForItem = async ({ item, direction = -1 }) => {
   return {
     applied: true,
     productId: String(product._id),
-    variationId:
-      variationId && mongoose.Types.ObjectId.isValid(variationId)
-        ? variationId
-        : "",
+    variationId: hasValidVariation ? variationId : "",
     quantity,
   };
 };
@@ -3750,6 +3815,26 @@ const updateOrderStatus = async (req, res) => {
 
     if (
       oldStatus !== requestedStatus &&
+      ["delivered"].includes(requestedStatus)
+    ) {
+      const inventoryState = getOrderInventoryState(order);
+      if (!inventoryState.deducted && !inventoryState.restored) {
+        const inventoryDeduction = await applyOrderInventoryAdjustment({
+          items: order.items,
+          direction: -1,
+        });
+        if (inventoryDeduction.success) {
+          setOrderInventoryState(order, {
+            deducted: true,
+            deductedAt: new Date(),
+            restored: false,
+          });
+        }
+      }
+    }
+
+    if (
+      oldStatus !== requestedStatus &&
       ["returned"].includes(requestedStatus)
     ) {
       const inventoryState = getOrderInventoryState(order);
@@ -4506,6 +4591,39 @@ const handleCourierWebhook = async (req, res) => {
     ) {
       order.orderStatus = nextOrderStatus;
       syncStoredPaymentStatusForLifecycle(order, nextOrderStatus);
+
+      if (nextOrderStatus === "delivered") {
+        const inventoryState = getOrderInventoryState(order);
+        if (!inventoryState.deducted && !inventoryState.restored) {
+          const inventoryDeduction = await applyOrderInventoryAdjustment({
+            items: order.items,
+            direction: -1,
+          });
+          if (inventoryDeduction.success) {
+            setOrderInventoryState(order, {
+              deducted: true,
+              deductedAt: new Date(),
+              restored: false,
+            });
+          }
+        }
+      } else if (["returned", "cancelled"].includes(nextOrderStatus)) {
+        const inventoryState = getOrderInventoryState(order);
+        if (inventoryState.deducted && !inventoryState.restored) {
+          const inventoryRestore = await applyOrderInventoryAdjustment({
+            items: order.items,
+            direction: 1,
+          });
+          if (inventoryRestore.success) {
+            setOrderInventoryState(order, {
+              restored: true,
+              restoredAt: new Date(),
+              restoredReason: nextOrderStatus,
+            });
+          }
+        }
+      }
+
       appendOrderStatusTimelineEntry({
         order,
         status: nextOrderStatus,
@@ -4650,6 +4768,38 @@ const syncCourierTracking = async (req, res) => {
       order.orderStatus = nextOrderStatus;
 
       syncStoredPaymentStatusForLifecycle(order, nextOrderStatus);
+
+      if (nextOrderStatus === "delivered") {
+        const inventoryState = getOrderInventoryState(order);
+        if (!inventoryState.deducted && !inventoryState.restored) {
+          const inventoryDeduction = await applyOrderInventoryAdjustment({
+            items: order.items,
+            direction: -1,
+          });
+          if (inventoryDeduction.success) {
+            setOrderInventoryState(order, {
+              deducted: true,
+              deductedAt: new Date(),
+              restored: false,
+            });
+          }
+        }
+      } else if (["returned", "cancelled"].includes(nextOrderStatus)) {
+        const inventoryState = getOrderInventoryState(order);
+        if (inventoryState.deducted && !inventoryState.restored) {
+          const inventoryRestore = await applyOrderInventoryAdjustment({
+            items: order.items,
+            direction: 1,
+          });
+          if (inventoryRestore.success) {
+            setOrderInventoryState(order, {
+              restored: true,
+              restoredAt: new Date(),
+              restoredReason: nextOrderStatus,
+            });
+          }
+        }
+      }
 
       appendOrderStatusTimelineEntry({
         order,

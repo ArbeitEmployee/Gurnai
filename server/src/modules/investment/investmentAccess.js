@@ -2,6 +2,14 @@ const mongoose = require("mongoose");
 const Investor = require("../../models/Investor");
 const { InvestmentTransaction } = require("../../models/InvestmentTransaction");
 
+// Check if user is strictly Super Admin
+const isSuperAdminUser = (user) => {
+  if (!user) return false;
+  const role = String(user.userType || user.role || "").toLowerCase().trim();
+  if (role !== "admin") return false;
+  return user.adminSettings?.isSuperAdmin !== false;
+};
+
 // Check if user is super admin or has manageInvestment permission
 const checkInvestmentAccess = (user) => {
   if (!user) return false;
@@ -33,6 +41,7 @@ const investmentAccessMiddleware = (req, res, next) => {
 };
 
 module.exports = {
+  isSuperAdminUser,
   checkInvestmentAccess,
   investmentAccessMiddleware,
 };

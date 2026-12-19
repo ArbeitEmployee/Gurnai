@@ -23,12 +23,22 @@ import {
   FiCheckCircle,
   FiDownload,
   FiChevronDown,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiArrowLeft,
 } from "react-icons/fi";
 import {
   exportOverallInvestment,
   exportInvestorsTable,
   exportInvestorStatement,
 } from "../../utils/investmentExport";
+import InvestorDetailsModal, {
+  PERSONAL_FIELDS,
+  NOMINEE_FIELDS,
+  buildInvestorFormState,
+  PhotoUploadField,
+} from "../../components/Dashboard/InvestorDetailsModal";
 
 const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 
@@ -255,6 +265,76 @@ function ExportMenu({
   );
 }
 
+const PAYMENT_METHOD_OPTIONS = [
+  { value: "Cash", label: "Cash" },
+  { value: "Bank", label: "Bank Transfer" },
+  { value: "bKash", label: "bKash" },
+  { value: "Nagad", label: "Nagad" },
+  { value: "Cheque", label: "Cheque" },
+];
+
+function PaymentMethodSelect({ value, onChange, openUp = true }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const selected =
+    PAYMENT_METHOD_OPTIONS.find((opt) => opt.value === value) ||
+    PAYMENT_METHOD_OPTIONS[0];
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="w-full flex items-center justify-between px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-sm text-left text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+      >
+        <span>{selected.label}</span>
+        <FiChevronDown
+          size={14}
+          className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          className={`absolute left-0 right-0 z-50 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1 overflow-hidden ${
+            openUp ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          }`}
+        >
+          {PAYMENT_METHOD_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                onChange(opt.value);
+                setOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                opt.value === value
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function InvestmentManager() {
   const [investors, setInvestors] = useState([]);
   const [overview, setOverview] = useState(null);
@@ -267,6 +347,8 @@ export default function InvestmentManager() {
   const [showAddInvestorModal, setShowAddInvestorModal] = useState(false);
   const [showTransactionModal, setShowTransactionModal] = useState(false);
   const [showDistributeProfitModal, setShowDistributeProfitModal] = useState(false);
+  const [detailsModalInvestor, setDetailsModalInvestor] = useState(null);
+  const [canEditInvestorDetails, setCanEditInvestorDetails] = useState(false);
 
   // Selected investor for history view
   const [selectedInvestorId, setSelectedInvestorId] = useState(null);
@@ -277,15 +359,14 @@ export default function InvestmentManager() {
   const [exportingKey, setExportingKey] = useState("");
 
   // Form states
-  const [investorForm, setInvestorForm] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    notes: "",
+  const createInitialInvestorForm = () => ({
+    ...buildInvestorFormState(),
     initialInvest: "",
     paymentMethod: "Cash",
     date: new Date().toISOString().split("T")[0],
   });
+
+  const [investorForm, setInvestorForm] = useState(createInitialInvestorForm);
 
   const [transactionForm, setTransactionForm] = useState({
     investorId: "",
@@ -324,6 +405,7 @@ export default function InvestmentManager() {
       if (res.data?.success) {
         setInvestors(res.data.investors || []);
         setOverview(res.data.overview || null);
+        setCanEditInvestorDetails(Boolean(res.data.canEditInvestorDetails));
       }
     } catch (err) {
       console.error("fetchInvestors error:", err);
@@ -354,6 +436,9 @@ export default function InvestmentManager() {
 
       if (res.data?.success) {
         setInvestorHistory(res.data);
+        if (res.data.canEditInvestorDetails !== undefined) {
+          setCanEditInvestorDetails(Boolean(res.data.canEditInvestorDetails));
+        }
       }
     } catch (err) {
       console.error("fetchInvestorHistory error:", err);
@@ -374,26 +459,34 @@ export default function InvestmentManager() {
   // Handle Add Investor
   const handleCreateInvestor = async (e) => {
     e.preventDefault();
-    if (!investorForm.name.trim()) {
-      toast.error("Please enter investor name");
+    const resolvedName =
+      investorForm.nameEn?.trim() ||
+      investorForm.nameBn?.trim() ||
+      investorForm.name?.trim() ||
+      "";
+    if (!resolvedName) {
+      toast.error("Please enter investor name (English or Bangla)");
       return;
     }
     try {
-      const res = await axios.post(`${baseUrl}/investment/investors`, investorForm, {
-        headers: getAuthHeaders(),
-      });
+      const res = await axios.post(
+        `${baseUrl}/investment/investors`,
+        {
+          ...investorForm,
+          name: resolvedName,
+        },
+        {
+          headers: getAuthHeaders(),
+        }
+      );
       if (res.data?.success) {
-        toast.success(res.data.message || "Investor created successfully");
+        toast.success(
+          res.data?.investor?.investorId
+            ? `Investor created (ID: ${res.data.investor.investorId})`
+            : res.data.message || "Investor created successfully"
+        );
         setShowAddInvestorModal(false);
-        setInvestorForm({
-          name: "",
-          phone: "",
-          email: "",
-          notes: "",
-          initialInvest: "",
-          paymentMethod: "Cash",
-          date: new Date().toISOString().split("T")[0],
-        });
+        setInvestorForm(createInitialInvestorForm());
         fetchInvestors();
       }
     } catch (err) {
@@ -642,7 +735,7 @@ export default function InvestmentManager() {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 p-3 sm:p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-4 sm:space-y-6 p-3 sm:p-4 md:p-5">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
         <div>
@@ -768,36 +861,97 @@ export default function InvestmentManager() {
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         {selectedInvestorId ? (
           /* Investor History View */
-          <div className="p-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvestorId(null)}
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 flex items-center gap-1 mb-2 cursor-pointer"
-                >
-                  ← Back to Investors List
-                </button>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>{investorHistory?.investor?.name}</span>
-                  <span
-                    className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                      investorHistory?.investor?.status === "active"
-                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                    }`}
-                  >
-                    {investorHistory?.investor?.status}
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Phone: {investorHistory?.investor?.phone || "N/A"} | Email:{" "}
-                  {investorHistory?.investor?.email || "N/A"}
-                </p>
+          <div className="p-4 sm:p-6">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => setSelectedInvestorId(null)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-indigo-400 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <FiArrowLeft size={14} />
+                <span>Back to Investors List</span>
+              </button>
+
+              <ExportMenu
+                label="Export"
+                loading={exportingKey === `investor-${selectedInvestorId}`}
+                onSelect={(format) =>
+                  handleExportInvestorStatement(format, selectedInvestorId, investorHistory)
+                }
+              />
+            </div>
+
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 mb-6">
+              {/* Left: Investor Identity */}
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                {investorHistory?.investor?.photoUrl ? (
+                  <img
+                    src={investorHistory.investor.photoUrl}
+                    alt={investorHistory?.investor?.name || "Investor"}
+                    className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
+                  />
+                ) : (
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/20 border border-indigo-200/70 dark:border-indigo-700/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold text-lg">
+                    {(investorHistory?.investor?.name || "I").charAt(0).toUpperCase()}
+                  </div>
+                )}
+
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {investorHistory?.investor?.investorId && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-900/40 dark:text-indigo-300 dark:border-indigo-800">
+                        ID: {investorHistory.investor.investorId}
+                      </span>
+                    )}
+                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">
+                      {investorHistory?.investor?.name}
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full font-semibold capitalize ${
+                        investorHistory?.investor?.status === "active"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800"
+                          : "bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          investorHistory?.investor?.status === "active"
+                            ? "bg-emerald-500"
+                            : "bg-slate-400"
+                        }`}
+                      />
+                      {investorHistory?.investor?.status}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <FiPhone size={12} className="text-slate-400" />
+                      {investorHistory?.investor?.phone || "No phone"}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <FiMail size={12} className="text-slate-400" />
+                      {investorHistory?.investor?.email || "No email"}
+                    </span>
+                    {investorHistory?.investor?.designation && (
+                      <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+                        • {investorHistory.investor.designation}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* Action buttons inside history view */}
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 w-full md:w-auto">
+              {/* Right: Action Toolbar */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2.5 w-full xl:w-auto xl:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDetailsModalInvestor(investorHistory?.investor)}
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold shadow-2xs transition cursor-pointer whitespace-nowrap"
+                >
+                  <FiUser size={14} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>Investor Details</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -808,10 +962,11 @@ export default function InvestmentManager() {
                     }));
                     setShowTransactionModal(true);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-3.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer w-full sm:w-auto"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer whitespace-nowrap"
                 >
-                  <FiArrowDownLeft size={15} className="stroke-[2.5]" />
-                  <span>Record Withdrawal</span>
+                  <FiArrowDownLeft size={14} className="stroke-[2.5] shrink-0" />
+                  <span className="sm:hidden">Withdraw</span>
+                  <span className="hidden sm:inline">Record Withdrawal</span>
                 </button>
                 <button
                   type="button"
@@ -823,20 +978,11 @@ export default function InvestmentManager() {
                     }));
                     setShowTransactionModal(true);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer w-full sm:w-auto"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow-sm transition-all duration-150 cursor-pointer whitespace-nowrap"
                 >
-                  <FiPlus size={15} className="stroke-[2.5]" />
+                  <FiPlus size={14} className="stroke-[2.5] shrink-0" />
                   <span>Add Capital</span>
                 </button>
-                <ExportMenu
-                  label="Export Statement"
-                  fullWidthMobile
-                  className="col-span-2 sm:col-span-1"
-                  loading={exportingKey === `investor-${selectedInvestorId}`}
-                  onSelect={(format) =>
-                    handleExportInvestorStatement(format, selectedInvestorId, investorHistory)
-                  }
-                />
               </div>
             </div>
 
@@ -915,12 +1061,12 @@ export default function InvestmentManager() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      <th className="py-3 px-3">Date</th>
-                      <th className="py-3 px-3">Type</th>
-                      <th className="py-3 px-3">Period / Details</th>
-                      <th className="py-3 px-3">Payment Method</th>
-                      <th className="py-3 px-3 text-right">Amount</th>
-                      <th className="py-3 px-3 text-center">Action</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Date</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Type</th>
+                      <th className="py-3.5 px-4 min-w-[260px] sm:min-w-[300px] whitespace-nowrap">Period / Details</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Payment Method</th>
+                      <th className="py-3.5 px-4 text-right whitespace-nowrap">Amount</th>
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -932,10 +1078,10 @@ export default function InvestmentManager() {
                           key={tx._id}
                           className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors"
                         >
-                          <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                             {formatDate(tx.date)}
                           </td>
-                          <td className="py-3 px-3 whitespace-nowrap">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                                 tx.type === "profit_added"
@@ -961,9 +1107,9 @@ export default function InvestmentManager() {
                                 : "Withdrawal"}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
+                          <td className="py-3.5 px-4 min-w-[260px] sm:min-w-[300px] text-slate-600 dark:text-slate-300 leading-relaxed">
                             {tx.periodLabel && (
-                              <span className="font-medium text-slate-800 dark:text-white mr-1.5">
+                              <span className="font-semibold text-slate-800 dark:text-white mr-1.5">
                                 [{tx.periodLabel}]
                               </span>
                             )}
@@ -971,11 +1117,11 @@ export default function InvestmentManager() {
                               {tx.note || "-"}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-slate-500 text-xs">
+                          <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap">
                             {tx.paymentMethod || "Cash"}
                           </td>
                           <td
-                            className={`py-3 px-3 text-right font-bold whitespace-nowrap ${
+                            className={`py-3.5 px-4 text-right font-bold whitespace-nowrap ${
                               isPositive
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-rose-600 dark:text-rose-400"
@@ -1015,10 +1161,10 @@ export default function InvestmentManager() {
                   />
                   <input
                     type="text"
-                    placeholder="Search name, phone or email..."
+                    placeholder="Search ID, name, phone, email or NID..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full pl-10 pr-4 py-2.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -1075,68 +1221,101 @@ export default function InvestmentManager() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full text-left text-sm sm:text-[15px]">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50/50 dark:bg-slate-800/30">
-                      <th className="py-3.5 px-4">Investor</th>
-                      <th className="py-3.5 px-4 text-right">Capital Invested</th>
-                      <th className="py-3.5 px-4 text-right">Profit Earned</th>
-                      <th className="py-3.5 px-4 text-right">Total Withdrawn</th>
-                      <th className="py-3.5 px-4 text-right">Current Balance</th>
-                      <th className="py-3.5 px-4 text-center">Status</th>
-                      <th className="py-3.5 px-4 text-center">Actions</th>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50/70 dark:bg-slate-800/40">
+                      <th className="py-4 px-5">Investor</th>
+                      <th className="py-4 px-5 text-right whitespace-nowrap">Capital Invested</th>
+                      <th className="py-4 px-5 text-right whitespace-nowrap">Profit Earned</th>
+                      <th className="py-4 px-5 text-right whitespace-nowrap">Total Withdrawn</th>
+                      <th className="py-4 px-5 text-right whitespace-nowrap">Current Balance</th>
+                      <th className="py-4 px-5 text-center">Status</th>
+                      <th className="py-4 px-5 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {investors.map((inv, idx) => (
                       <tr
                         key={inv._id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                        className="hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition cursor-pointer"
                         onClick={() => setSelectedInvestorId(inv._id)}
                       >
-                        <td className="py-4 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            {inv.name}
-                          </div>
-                          <div className="text-xs text-slate-400 mt-0.5">
-                            {inv.phone || inv.email || "No contact info"}
+                        <td className="py-5 px-5 min-w-[270px]">
+                          <div className="flex items-center gap-3.5">
+                            {inv.photoUrl ? (
+                              <img
+                                src={inv.photoUrl}
+                                alt={inv.name}
+                                className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-xl bg-indigo-600/10 dark:bg-indigo-500/20 border border-indigo-200/70 dark:border-indigo-700/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold text-base shrink-0">
+                                {(inv.name || "I").charAt(0).toUpperCase()}
+                              </div>
+                            )}
+
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {inv.investorId && (
+                                  <span className="px-2.5 py-0.5 text-xs font-mono font-bold rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-800">
+                                    #{inv.investorId}
+                                  </span>
+                                )}
+                                <span className="text-base font-bold text-slate-900 dark:text-white">
+                                  {inv.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDetailsModalInvestor(inv);
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/70 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-indigo-900/30 transition cursor-pointer"
+                                >
+                                  Details
+                                </button>
+                              </div>
+                              <div className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-1">
+                                {inv.phone || inv.email || "No contact info"}
+                              </div>
+                            </div>
                           </div>
                         </td>
-                        <td className="py-4 px-4 text-right font-medium text-slate-900 dark:text-white">
+                        <td className="py-5 px-5 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                           {formatCurrency(inv.totalInvested)}
                         </td>
-                        <td className="py-4 px-4 text-right font-medium text-emerald-600 dark:text-emerald-400">
+                        <td className="py-5 px-5 text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                           {formatCurrency(inv.totalProfitEarned)}
                         </td>
-                        <td className="py-4 px-4 text-right font-medium text-rose-600 dark:text-rose-400">
+                        <td className="py-5 px-5 text-right font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                           {formatCurrency(inv.totalWithdrawn)}
                         </td>
-                        <td className="py-4 px-4 text-right font-bold text-indigo-600 dark:text-indigo-400">
+                        <td className="py-5 px-5 text-right text-base font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
                           {formatCurrency(inv.currentBalance)}
                         </td>
-                        <td className="py-4 px-4 text-center">
+                        <td className="py-5 px-5 text-center">
                           <span
-                            className={`inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${
+                            className={`inline-block px-3 py-1 text-xs font-semibold rounded-full capitalize ${
                               inv.status === "active"
-                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800"
+                                : "bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700"
                             }`}
                           >
                             {inv.status}
                           </span>
                         </td>
                         <td
-                          className="py-4 px-4 text-center"
+                          className="py-5 px-5 text-center"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="flex items-center justify-center gap-1.5">
+                          <div className="flex items-center justify-center gap-2">
                             <button
                               type="button"
                               onClick={() => setSelectedInvestorId(inv._id)}
-                              className="p-1.5 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg transition"
+                              className="p-2 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg transition cursor-pointer"
                               title="View History / Statement"
                             >
-                              <FiEye size={16} />
+                              <FiEye size={18} />
                             </button>
                             <ExportMenu
                               label="Export Investor Statement"
@@ -1157,17 +1336,17 @@ export default function InvestmentManager() {
                                 }));
                                 setShowTransactionModal(true);
                               }}
-                              className="px-2 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:text-rose-400 rounded-md transition"
+                              className="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg transition cursor-pointer"
                             >
                               Withdraw
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteInvestor(inv._id, inv.name)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition"
+                              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30 rounded-lg transition cursor-pointer"
                               title="Delete"
                             >
-                              <FiTrash2 size={16} />
+                              <FiTrash2 size={18} />
                             </button>
                           </div>
                         </td>
@@ -1183,74 +1362,121 @@ export default function InvestmentManager() {
 
       {/* MODAL 1: Add Investor */}
       {showAddInvestorModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-6 shadow-xl border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                Add New Investor
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Add New Investor
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Save করলে অটোমেটিক একটি ইউনিক Investor ID তৈরি হবে।
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddInvestorModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
                 <FiX size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateInvestor} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Investor Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Mr. Rahim / Partner A"
-                  value={investorForm.name}
-                  onChange={(e) =>
-                    setInvestorForm({ ...investorForm, name: e.target.value })
-                  }
-                  className="w-full px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="017xxxxxxxx"
-                    value={investorForm.phone}
-                    onChange={(e) =>
-                      setInvestorForm({ ...investorForm, phone: e.target.value })
+            <form onSubmit={handleCreateInvestor} className="overflow-y-auto p-6 space-y-6">
+              {/* Personal & Family Info */}
+              <div className="space-y-3">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800 pb-2">
+                  ব্যক্তিগত ও পারিবারিক তথ্য (Personal &amp; Family Info)
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <PhotoUploadField
+                    label="ইনভেস্টরের ছবি (Investor Photo)"
+                    value={investorForm.photoUrl || ""}
+                    onChange={(url) =>
+                      setInvestorForm({
+                        ...investorForm,
+                        photoUrl: url,
+                      })
                     }
-                    className="w-full px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    placeholder="investor@example.com"
-                    value={investorForm.email}
-                    onChange={(e) =>
-                      setInvestorForm({ ...investorForm, email: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  {PERSONAL_FIELDS.map((field) => (
+                    <div
+                      key={field.key}
+                      className={field.fullWidth ? "sm:col-span-2" : ""}
+                    >
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {field.label}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={field.placeholder}
+                        value={investorForm[field.key] || ""}
+                        onChange={(e) =>
+                          setInvestorForm({
+                            ...investorForm,
+                            [field.key]: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-3">
+              {/* Nominee Info */}
+              <div className="space-y-3">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800 pb-2">
+                  নমিনির তথ্য (Nominee Info)
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <PhotoUploadField
+                    label="নমিনির ছবি (Nominee Photo)"
+                    value={investorForm.nominee?.photoUrl || ""}
+                    onChange={(url) =>
+                      setInvestorForm({
+                        ...investorForm,
+                        nominee: {
+                          ...(investorForm.nominee || {}),
+                          photoUrl: url,
+                        },
+                      })
+                    }
+                  />
+                  {NOMINEE_FIELDS.map((field) => (
+                    <div
+                      key={field.key}
+                      className={field.fullWidth ? "sm:col-span-2" : ""}
+                    >
+                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                        {field.label}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={field.placeholder}
+                        value={investorForm.nominee?.[field.key] || ""}
+                        onChange={(e) =>
+                          setInvestorForm({
+                            ...investorForm,
+                            nominee: {
+                              ...(investorForm.nominee || {}),
+                              [field.key]: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Initial Capital Investment */}
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-3 border border-slate-100 dark:border-slate-800">
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   Initial Capital Investment (Optional)
                 </span>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                       Amount (৳)
@@ -1272,52 +1498,47 @@ export default function InvestmentManager() {
                     <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                       Payment Method
                     </label>
-                    <select
+                    <PaymentMethodSelect
                       value={investorForm.paymentMethod}
+                      openUp
+                      onChange={(val) =>
+                        setInvestorForm({
+                          ...investorForm,
+                          paymentMethod: val,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Date
+                    </label>
+                    <input
+                      type="date"
+                      value={investorForm.date}
                       onChange={(e) =>
                         setInvestorForm({
                           ...investorForm,
-                          paymentMethod: e.target.value,
+                          date: e.target.value,
                         })
                       }
                       className="w-full px-3 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg text-sm"
-                    >
-                      <option value="Cash">Cash</option>
-                      <option value="Bank">Bank Transfer</option>
-                      <option value="bKash">bKash</option>
-                      <option value="Nagad">Nagad</option>
-                      <option value="Cheque">Cheque</option>
-                    </select>
+                    />
                   </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Notes
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Terms, investment percentage, or details..."
-                  value={investorForm.notes}
-                  onChange={(e) =>
-                    setInvestorForm({ ...investorForm, notes: e.target.value })
-                  }
-                  className="w-full px-3.5 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl text-sm"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddInvestorModal(false)}
-                  className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300"
+                  className="px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium cursor-pointer"
                 >
                   Save Investor
                 </button>
@@ -1363,7 +1584,7 @@ export default function InvestmentManager() {
                   <option value="">-- Choose Investor --</option>
                   {investors.map((i) => (
                     <option key={i._id} value={i._id}>
-                      {i.name} (Balance: {formatCurrency(i.currentBalance)})
+                      {i.investorId ? `[${i.investorId}] ` : ""}{i.name} (Balance: {formatCurrency(i.currentBalance)})
                     </option>
                   ))}
                 </select>
@@ -1747,6 +1968,20 @@ export default function InvestmentManager() {
           </div>
         </div>
       )}
+      {/* MODAL 4: Investor Details & Nominee Info */}
+      <InvestorDetailsModal
+        open={Boolean(detailsModalInvestor)}
+        investor={detailsModalInvestor}
+        canEdit={canEditInvestorDetails}
+        onClose={() => setDetailsModalInvestor(null)}
+        onUpdated={(updatedInvestor) => {
+          setDetailsModalInvestor(updatedInvestor);
+          fetchInvestors();
+          if (selectedInvestorId && updatedInvestor?._id === selectedInvestorId) {
+            fetchInvestorHistory(selectedInvestorId, historyFilterType, historyDateFilter);
+          }
+        }}
+      />
     </div>
   );
 }
